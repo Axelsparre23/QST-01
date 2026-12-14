@@ -167,7 +167,7 @@ def main():
                     reason, price = "time", float(row.close)
                 if reason:
                     pnl = (price - active["entry"]) * active["qty"]
-                    trades.append({"ticker": ticker, "entry_date": active["date"].date().isoformat(),
+                    trades.append({"ticker": ticker, "currency": currency_map.get(ticker, "UNKNOWN"), "entry_date": active["date"].date().isoformat(),
                         "exit_date": d.index[i].date().isoformat(), "entry": round(active["entry"], 4),
                         "exit": round(price, 4), "quantity": round(active["qty"], 4),
                         "pnl": round(pnl, 2), "r_multiple": round(pnl / (active["risk"] * active["qty"]), 3),
