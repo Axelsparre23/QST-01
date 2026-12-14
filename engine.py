@@ -171,7 +171,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
                     if ema20_exit and bar.close < bar.ema20:
                         p["exit_next"] = "ema20"
                     elif donchian_exit and bar.close < getattr(bar, f"low{donchian_exit_lookback}_prev"):
-                        p["exit_next"] = "donchian20"
+                        p["exit_next"] = f"donchian{donchian_exit_lookback}"
                     elif p["held"] >= max(max_hold - 1, 1):
                         # Exit at next open, making total holding time MAX_HOLD sessions.
                         p["exit_next"] = "time"
