@@ -50,7 +50,7 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
         if costs > stop_loss:
             return 0
         if (stop_loss + costs <= budget
-                and notional + side_cost(notional, currency) <= cash):
+                and notional + side_cost(notional, currency, fx) <= cash):
             break
         shares -= 1
     return shares
