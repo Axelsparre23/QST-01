@@ -92,7 +92,7 @@ class EngineTests(unittest.TestCase):
         frame = pd.DataFrame({
             "close": [100.0], "ema20": [99.0], "ema50": [98.0],
             "ema200": [97.0], "ema50_prev20": [96.0],
-            "high20_prev": [101.0], "rs20": [0.03], "rs60": [0.06],
+            "high20_prev": [101.0], "high1_prev": [99.0], "rs20": [0.03], "rs60": [0.06],
             "volume": [130.0], "volavg": [100.0], "rsi": [60.0],
         }, index=dates)
         market = pd.Series([True], index=dates)
