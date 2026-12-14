@@ -30,7 +30,7 @@ class EngineTests(unittest.TestCase):
         notional = shares * 100
         total_risk = shares * 2 + 2 * engine.side_cost(notional, "SEK", 1.0)
         self.assertLessEqual(total_risk, 10000 * engine.RISK_FRACTION)
-        self.assertLessEqual(notional + engine.side_cost(notional, "SEK"), 10000)
+        self.assertLessEqual(notional + engine.side_cost(notional, "SEK", 1.0), 10000)
 
     def test_position_size_rejects_invalid_inputs(self):
         self.assertEqual(engine.position_size(10000, 10000, 0, 100, 1, 0, "EUR"), 0)
