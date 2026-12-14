@@ -29,7 +29,6 @@ python news.py
 `news.py` headline overlay. Tests: `python -m unittest discover -s tests`.
 
 ## Assumptions and limitations
-Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission, minimum fee,
-slippage and FX costs are assumptions. Data: Yahoo Finance and Google News RSS. Survivorship bias,
+Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission and local-currency minimums use Avanza Mini-style rates (0.25%, minimum one local currency unit); automatic FX spread is modelled at 0.25% per side. Slippage remains a conservative 0.10% per side assumption. Verify your actual courtage class and each market's current fee schedule before relying on the model. Data: Yahoo Finance and Google News RSS. Survivorship bias,
 earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, no walk-forward optimisation, price-only benchmark.
 Research software: no live orders, not investment advice.

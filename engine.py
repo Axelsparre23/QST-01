@@ -15,14 +15,20 @@ MAX_GAP_DOWN_ATR = 1.0
 TARGET_R = 2.0
 
 # Cost ASSUMPTIONS, per side. Replace with your broker's actual price list.
-COMMISSION = 0.0015
-MIN_FEE_SEK = 10.0
+COMMISSION = 0.0025
+MIN_FEE_LOCAL = 1.0
 SLIPPAGE = 0.0010          # half spread plus slippage
 FX_FEE = 0.0025            # non-SEK instruments only
 
 
-def side_cost(notional_sek, currency):
-    cost = max(notional_sek * COMMISSION, MIN_FEE_SEK) + notional_sek * SLIPPAGE
+def side_cost(notional_sek, currency, fx):
+    """Avanza Mini-style commission, minimum one unit of the traded currency.
+
+    fx is SEK per unit of local currency. FX conversion spread is charged per side
+    for non-SEK instruments; slippage remains a separate conservative assumption.
+    """
+    minimum_sek = MIN_FEE_LOCAL * fx
+    cost = max(notional_sek * COMMISSION, minimum_sek) + notional_sek * SLIPPAGE
     if currency != "SEK":
         cost += notional_sek * FX_FEE
     return cost
@@ -39,7 +45,7 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
     budget = equity * RISK_FRACTION
     while shares > 0:
         notional = shares * price_sek
-        costs = 2 * side_cost(notional, currency)
+        costs = 2 * side_cost(notional, currency, fx)
         stop_loss = shares * STOP_ATR * atr * fx
         if costs > stop_loss:
             return 0
@@ -72,7 +78,7 @@ def simulate(scored, currencies, fx):
         nonlocal cash
         p = open_pos.pop(ticker)
         exit_value = p["shares"] * price * rate(ticker, date)
-        exit_fee = side_cost(exit_value, currencies[ticker])
+        exit_fee = side_cost(exit_value, currencies[ticker], rate(ticker, date))
         cash += exit_value - exit_fee
         gross_pnl = exit_value - p["entry_notional_sek"]
         total_cost = p["entry_fee_sek"] + exit_fee
@@ -133,7 +139,7 @@ def simulate(scored, currencies, fx):
                 skipped["size"] += 1
                 continue
             notional = shares * bar.open * r
-            entry_fee = side_cost(notional, currencies[t])
+            entry_fee = side_cost(notional, currencies[t], r)
             cash -= notional + entry_fee
             risk = STOP_ATR * o["atr"]
             open_pos[t] = {

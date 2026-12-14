@@ -116,7 +116,7 @@ def build_plan(ticker, meta, d, fx_rate):
     shares = engine.position_size(engine.CAPITAL, engine.CAPITAL, 0.0, max_entry,
                                   atr, fx_rate, currency)
     notional = shares * max_entry * fx_rate
-    loss = shares * risk * fx_rate + 2 * engine.side_cost(notional, currency) if shares else 0.0
+    loss = shares * risk * fx_rate + 2 * engine.side_cost(notional, currency, fx_rate) if shares else 0.0
     reasons = [label for flag, label in [
         (z.trend, "EMA trend aligned"), (z.ema_rising, "EMA50 rising"),
         (z.breakout, "20-session breakout"), (z.momentum, "20/60-session momentum"),
