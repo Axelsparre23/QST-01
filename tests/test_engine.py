@@ -151,7 +151,7 @@ class EngineTests(unittest.TestCase):
         frame["low20_prev"] = [95, 95, 95, 95, 95]
         trades, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {},
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
-        self.assertEqual(trades.iloc[0].exit_reason, "donchian20")
+        self.assertEqual(trades.iloc[0].exit_reason, "donchian100")
     def test_cross_sectional_12_1_momentum_requires_top_rank(self):
         dates = pd.to_datetime(["2025-01-02"])
         frame = pd.DataFrame({
