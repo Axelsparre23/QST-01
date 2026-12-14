@@ -66,6 +66,10 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(open_count, 0)
         self.assertIn("gross_pnl_sek", trades.columns)
         self.assertIn("total_cost_sek", trades.columns)
+        self.assertIn("initial_risk_pct_equity", trades.columns)
+        self.assertIn("position_fraction_pct", trades.columns)
+        self.assertGreater(trades.iloc[0].initial_risk_pct_equity, 0)
+        self.assertGreater(trades.iloc[0].position_fraction_pct, 0)
 
     def test_time_exit_is_at_most_fifteen_sessions(self):
         dates = pd.bdate_range("2025-01-02", periods=20)
