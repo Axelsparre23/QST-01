@@ -177,7 +177,13 @@ def trade_stats(trades):
 
 
 def period_table(equity, trades, benchmark=None):
-    """Full history plus chronological 60/20/20 slices. No parameters are fitted here."""
+    """Chronological 60/20/20 slices; zero-trade periods are explicitly unvalidated."""
+    columns = ["period", "start", "end", "status", "closed_trades",
+               "total_return_pct", "cagr_pct", "max_drawdown_pct", "sharpe_rf0",
+               "sortino_rf0", "win_rate_pct", "profit_factor", "expectancy_sek",
+               "expectancy_r", "avg_sessions_held", "benchmark_return_pct"]
+    if equity.empty:
+        return pd.DataFrame(columns=columns)
     n = len(equity)
     cuts = {"full": (0, n), "train_60": (0, int(n * .6)),
             "validation_20": (int(n * .6), int(n * .8)), "test_20": (int(n * .8), n)}
@@ -187,10 +193,15 @@ def period_table(equity, trades, benchmark=None):
         if len(e) < 2:
             continue
         start, end = e.index[0].date().isoformat(), e.index[-1].date().isoformat()
-        t = trades[trades.exit_date.between(start, end)] if len(trades) else trades
-        row = {"period": name, "start": start, "end": end, **curve_stats(e), **trade_stats(t)}
+        closed = trades[trades.exit_date.between(start, end)] if len(trades) else trades
+        stats = curve_stats(e)
+        trade_metrics = trade_stats(closed)
+        status = "NO_CLOSED_TRADES_UNVALIDATED" if closed.empty else "TRADES_OBSERVED"
+        row = {"period": name, "start": start, "end": end, "status": status,
+               "closed_trades": int(len(closed)),
+               **stats, **{k: v for k, v in trade_metrics.items() if k != "trades"}}
         if benchmark is not None:
             bench = benchmark.reindex(benchmark.index.union(e.index)).ffill().loc[e.index].dropna()
             row["benchmark_return_pct"] = curve_stats(bench).get("total_return_pct")
         out.append(row)
-    return pd.DataFrame(out)
+    return pd.DataFrame(out, columns=columns)

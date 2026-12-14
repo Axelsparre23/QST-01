@@ -89,10 +89,17 @@ def fetch_earnings_dates(symbol):
         return []
 
 def apply_earnings_rule(plan, dates, today):
-    """WAIT if a report is due today or within two weekdays; unknown is never treated as safe."""
-    upcoming = sorted(d for d in dates if d >= today)
+    """Fail closed when earnings timing is unknown or within two weekdays."""
+    normalized = []
+    for value in dates:
+        try:
+            normalized.append(pd.Timestamp(value).date())
+        except (TypeError, ValueError):
+            continue
+    upcoming = sorted(d for d in normalized if d >= today)
     if not upcoming:
-        plan["upcoming_events"] = "Earnings date UNKNOWN: verify on the company's site before entry"
+        plan["upcoming_events"] = "Earnings date UNKNOWN: verify on the company's investor-relations site"
+        plan["decision"] = "WAIT (earnings date unverified)"
         return plan
     sessions = int(np.busday_count(today, upcoming[0]))
     plan["upcoming_events"] = f"Earnings {upcoming[0]} (Yahoo, unverified), {sessions} weekdays away"
@@ -159,13 +166,15 @@ def main():
             data[ticker] = indicators(frame)
 
     market_series = benchmark.Close > benchmark.Close.rolling(200).mean()
-    market_ok = bool(market_series.iloc[-1])
     latest_date = max([benchmark.index[-1]] + [d.index[-1] for d in data.values()])
     today = pd.Timestamp.now(tz="Europe/Stockholm").date()
+    benchmark_stale = ((today - benchmark.index[-1].date()).days > 4
+                       or benchmark.index[-1] < latest_date)
+    market_ok = bool(market_series.iloc[-1]) and not benchmark_stale
     if (today - latest_date.date()).days > 4:
         warnings.append(f"Newest data is {latest_date.date()}; no plans issued")
-    if benchmark.index[-1] < latest_date:
-        warnings.append(f"Benchmark stale: last bar {benchmark.index[-1].date()}")
+    if benchmark_stale:
+        warnings.append(f"Benchmark stale or behind stock data: last bar {benchmark.index[-1].date()}; current signals disabled")
 
     scored = {t: add_signals(d, market_series) for t, d in data.items()}
     rows, plans = [], []
@@ -174,7 +183,7 @@ def main():
         stale = d.index[-1] < latest_date or (today - d.index[-1].date()).days > 4
         if stale:
             warnings.append(f"{ticker}: stale, last bar {d.index[-1].date()}; not actionable")
-        actionable = bool(z.signal) and not stale and z.atr > 0
+        actionable = bool(z.signal) and not stale and not benchmark_stale and z.atr > 0
         rows.append({"ticker": ticker, "date": d.index[-1].date().isoformat(),
             "close": round(float(z.close), 3), "score": int(z.score),
             "rsi14": round(float(z.rsi), 2), "rs20_pct": round(float(z.rs20) * 100, 2),
