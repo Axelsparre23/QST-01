@@ -493,6 +493,8 @@ def main():
     # Sweden-only research universe avoids FX conversion charges and broadens
     # the investable local-stock cross-section without changing live plans.
     swe_universe = pd.read_csv(ROOT / "universe_swe_research.csv")
+    swe_meta = {r.ticker: {"name": r.name, "currency": r.currency}
+                for r in swe_universe.itertuples(index=False)}
     if set(swe_universe.currency) != {"SEK"}:
         raise ValueError("Sweden-only research universe must contain SEK listings only")
     # Include only Swedish listings from the live universe; carrying over the
@@ -1339,7 +1341,7 @@ def main():
         if actionable:
             currency = swe_currencies[ticker]
             plan = build_momentum_plan(
-                ticker, research_meta.get(ticker, {"name": ticker, "currency": currency}),
+                ticker, swe_meta.get(ticker, {"name": ticker, "currency": currency}),
                 frame, 1.0, float(z.relative_rank),
                 stop_atr=active_stop_atr, max_hold=active_max_hold,
                 exit_lookback=active_exit_lookback,
