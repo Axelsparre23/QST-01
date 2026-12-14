@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule, add_signals, filter_currency_data, calculate_breadth, download_omxsgi_total_return
+from qst01 import apply_earnings_rule, add_signals, filter_currency_data, calculate_breadth, download_omxsgi_total_return, indicators
 
 
 class EngineTests(unittest.TestCase):
@@ -19,6 +19,21 @@ class EngineTests(unittest.TestCase):
             "score": [80.0] * n,
             "rs60": [0.10] * n,
         }, index=dates)
+
+
+    def test_rsi_handles_zero_average_loss_correctly(self):
+        dates = pd.bdate_range("2025-01-02", periods=30)
+        increasing = pd.Series(range(100, 130), index=dates, dtype=float)
+        decreasing = pd.Series(range(130, 100, -1), index=dates, dtype=float)
+        flat = pd.Series([100.0] * len(dates), index=dates)
+        def make_input(close):
+            return pd.DataFrame({
+                "Open": close, "High": close + 1, "Low": close - 1,
+                "Close": close, "Volume": [1000] * len(close)
+            }, index=dates)
+        self.assertAlmostEqual(indicators(make_input(increasing)).rsi.iloc[-1], 100.0)
+        self.assertAlmostEqual(indicators(make_input(decreasing)).rsi.iloc[-1], 0.0)
+        self.assertAlmostEqual(indicators(make_input(flat)).rsi.iloc[-1], 50.0)
 
     def test_side_cost_includes_minimum_commission_and_slippage(self):
         self.assertAlmostEqual(engine.side_cost(1000, "SEK", 1.0), 3.5)
