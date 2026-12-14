@@ -202,6 +202,9 @@ class EngineTests(unittest.TestCase):
             "Volume": [1000] * 130
         }, index=idx)
         result = indicators(frame)
+        self.assertIn("low10_prev", result.columns)
+        self.assertEqual(result["low10_prev"].iloc[10], 100.0)
+        self.assertEqual(result["low10_prev"].iloc[11], 101.0)
         self.assertIn("low100_prev", result.columns)
         self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
     def test_calculate_breadth_requires_minimum_coverage(self):
