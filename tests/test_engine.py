@@ -230,6 +230,9 @@ class EngineTests(unittest.TestCase):
         self.assertAlmostEqual(result.Close.iloc[0], 100.0)
         self.assertAlmostEqual(result.Close.iloc[-1], 329.0)
 
+    def test_add_signals_rejects_unknown_pullback_variant(self):
+        with self.assertRaises(ValueError):
+            add_signals(pd.DataFrame(), pd.Series(dtype=bool), strategy="pullback", pullback_variant="bad")
     def test_calculate_breadth_requires_minimum_coverage(self):
         dates = pd.date_range("2025-01-01", periods=2, freq="B")
         data = {
