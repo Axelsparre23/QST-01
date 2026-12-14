@@ -399,9 +399,20 @@ def main():
     swe_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in swe_data.items()})
     swe_rank = swe_momentum.rank(axis=1, pct=True)
     swe_rows = []
+    # Compare the Europe-wide filter with a local Stockholm All-Share filter.
+    # ^OMXSPI is the SEK-denominated OMX Stockholm All-Share price index.
+    swe_benchmark = download_history("^OMXSPI")
+    swe_regimes = [
+        ("STOXX50_SMA200", market_series),
+        ("no_market_filter", pd.Series(True, index=market_series.index)),
+    ]
+    if swe_benchmark is None:
+        warnings.append("OMXSPI benchmark unavailable; local Swedish market-filter experiment skipped")
+    else:
+        swe_market_series = swe_benchmark.Close > swe_benchmark.Close.rolling(200).mean()
+        swe_regimes.insert(1, ("OMXSPI_SMA200", swe_market_series))
     for rank_cutoff in (0.70, 0.80, 0.90):
-      for regime_name, regime_series in (("SMA200", market_series),
-                                         ("no_market_filter", pd.Series(True, index=market_series.index))):
+      for regime_name, regime_series in swe_regimes:
         ss = {t: add_signals(d, regime_series, strategy="momentum_12_1",
                              relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
               for t, d in swe_data.items()}
