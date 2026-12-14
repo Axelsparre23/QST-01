@@ -79,6 +79,7 @@ def indicators(frame):
         "high20_prev": h.shift(1).rolling(20).max(),
         "high1_prev": h.shift(1),
         "high55_prev": h.shift(1).rolling(55).max(),
+        "low10_prev": l.shift(1).rolling(10).min(),
         "low20_prev": l.shift(1).rolling(20).min(),
         "low50_prev": l.shift(1).rolling(50).min(),
         "low100_prev": l.shift(1).rolling(100).min(),
