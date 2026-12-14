@@ -21,20 +21,22 @@ SLIPPAGE = 0.0010          # half spread plus slippage
 FX_FEE = 0.0025            # non-SEK instruments only
 
 
-def side_cost(notional_sek, currency, fx):
+def side_cost(notional_sek, currency, fx, cost_multiplier=1.0):
     """Avanza Mini-style commission, minimum one unit of the traded currency.
 
     fx is SEK per unit of local currency. FX conversion spread is charged per side
     for non-SEK instruments; slippage remains a separate conservative assumption.
     """
+    if cost_multiplier <= 0:
+        raise ValueError("cost_multiplier must be positive")
     minimum_sek = MIN_FEE_LOCAL * fx
     cost = max(notional_sek * COMMISSION, minimum_sek) + notional_sek * SLIPPAGE
     if currency != "SEK":
         cost += notional_sek * FX_FEE
-    return cost
+    return cost * cost_multiplier
 
 
-def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STOP_ATR):
+def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STOP_ATR, cost_multiplier=1.0):
     """Whole shares such that stop loss plus both-side costs stays within the risk budget."""
     if not all(math.isfinite(v) and v > 0 for v in (equity, price, atr, fx)):
         return 0
@@ -45,19 +47,20 @@ def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STO
     budget = equity * RISK_FRACTION
     while shares > 0:
         notional = shares * price_sek
-        costs = 2 * side_cost(notional, currency, fx)
+        costs = 2 * side_cost(notional, currency, fx, cost_multiplier)
         stop_loss = shares * stop_atr * atr * fx
         if costs > stop_loss:
             return 0
         if (stop_loss + costs <= budget
-                and notional + side_cost(notional, currency, fx) <= cash):
+                and notional + side_cost(notional, currency, fx, cost_multiplier) <= cash):
             break
         shares -= 1
     return shares
 
 
 def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
-             max_hold=MAX_HOLD, ema20_exit=True, donchian_exit=False, donchian_exit_lookback=20):
+             max_hold=MAX_HOLD, ema20_exit=True, donchian_exit=False, donchian_exit_lookback=20,
+             cost_multiplier=1.0):
     """Shared-cash simulation. Signals at close fill next available ticker session open.
 
     Intraday stops are conservatively assumed to execute before targets. EMA20 and
@@ -65,7 +68,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
     final available close and explicitly recorded as end_of_test trades.
     Defaults preserve the live strategy; optional parameters are for research.
     """
-    if stop_atr <= 0 or (target_r is not None and target_r <= 0) or max_hold < 2 or donchian_exit_lookback < 2:
+    if stop_atr <= 0 or (target_r is not None and target_r <= 0) or max_hold < 2 or donchian_exit_lookback < 2 or cost_multiplier <= 0:
         raise ValueError("stop_atr must be positive, target_r positive or None, and max_hold >= 2")
     dates = sorted(set().union(*[d.index for d in scored.values()])) if scored else []
     rates = {c: s.reindex(s.index.union(dates)).ffill() for c, s in fx.items()}
@@ -82,7 +85,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
         nonlocal cash
         p = open_pos.pop(ticker)
         exit_value = p["shares"] * price * rate(ticker, date)
-        exit_fee = side_cost(exit_value, currencies[ticker], rate(ticker, date))
+        exit_fee = side_cost(exit_value, currencies[ticker], rate(ticker, date), cost_multiplier)
         cash += exit_value - exit_fee
         gross_pnl = exit_value - p["entry_notional_sek"]
         total_cost = p["entry_fee_sek"] + exit_fee
@@ -138,12 +141,12 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
             r = rate(t, date)
             exposure = sum(p["shares"] * p["mark"] for p in open_pos.values())
             shares = position_size(cash + exposure, cash, exposure, bar.open,
-                                   o["atr"], r, currencies[t], stop_atr=stop_atr)
+                                   o["atr"], r, currencies[t], stop_atr=stop_atr, cost_multiplier=cost_multiplier)
             if shares == 0:
                 skipped["size"] += 1
                 continue
             notional = shares * bar.open * r
-            entry_fee = side_cost(notional, currencies[t], r)
+            entry_fee = side_cost(notional, currencies[t], r, cost_multiplier)
             cash -= notional + entry_fee
             risk = stop_atr * o["atr"]
             open_pos[t] = {
