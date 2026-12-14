@@ -240,7 +240,7 @@ def main():
         "- Historical market regime is aligned by date to avoid applying today's regime to past trades.",
         "- Historical trades are simulated independently per ticker; there is no shared portfolio cash ledger or concurrency control.",
         "- P/L columns in trades.csv are in each instrument's local currency. Cross-currency P/L is deliberately not summed.",
-        "- Currency-aware portfolio sizing, fees, taxes, slippage and survivorship bias remain unresolved."
+        "- Currency-aware portfolio sizing, fees, taxes, slippage and survivorship bias remain unresolved.",
         "- Yahoo Finance data availability and adjusted history can vary.",
         "- Research/paper simulation only; no live orders are placed."]
     (OUT / "report.md").write_text("\n".join(lines), encoding="utf-8")
