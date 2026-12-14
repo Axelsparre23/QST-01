@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule, add_signals, filter_currency_data
+from qst01 import apply_earnings_rule, add_signals, filter_currency_data, indicators
 
 
 class EngineTests(unittest.TestCase):
@@ -183,6 +183,18 @@ class EngineTests(unittest.TestCase):
             relative_rank=rank, rank_threshold=0.70).signal.iloc[0])
         self.assertFalse(add_signals(frame, market, strategy="momentum_12_1",
             relative_rank=rank, rank_threshold=0.80).signal.iloc[0])
+    def test_indicators_include_100_session_donchian_low(self):
+        dates = pd.date_range("2020-01-01", periods=110, freq="B")
+        lows = pd.Series(range(100, 210), index=dates, dtype=float)
+        frame = pd.DataFrame({
+            "Open": lows + 1, "High": lows + 3, "Low": lows,
+            "Close": lows + 2, "Volume": 1000,
+        }, index=dates)
+        result = indicators(frame)
+        self.assertIn("low100_prev", result.columns)
+        self.assertEqual(result["low100_prev"].iloc[100], 100.0)
+        self.assertEqual(result["low100_prev"].iloc[101], 101.0)
+
     def test_filter_currency_data_excludes_foreign_listings(self):
         data = {"VOLV-B.ST": "swedish", "NOVO-B.CO": "danish", "SAP.DE": "german"}
         currencies = {"VOLV-B.ST": "SEK", "NOVO-B.CO": "DKK", "SAP.DE": "EUR"}
