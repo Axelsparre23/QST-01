@@ -18,6 +18,13 @@ class WalkForwardTests(unittest.TestCase):
         ]
         self.assertEqual(walkforward.choose_candidate(rows), "qualified")
 
+    def test_candidate_selection_allows_infinite_profit_factor(self):
+        rows = [
+            {"name": "perfect_sample", "trades": 18, "profit_factor": float("inf"),
+             "return_pct": 4.0, "max_drawdown_pct": -2.0},
+        ]
+        self.assertEqual(walkforward.choose_candidate(rows), "perfect_sample")
+
     def test_no_candidate_means_cash(self):
         rows = [
             {"name": "negative", "trades": 30, "profit_factor": 1.3,
