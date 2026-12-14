@@ -920,6 +920,60 @@ def main():
     pullback_ema_experiments = pd.DataFrame(pullback_ema_rows)
     pullback_ema_experiments.to_csv(OUT / "sweden_pullback_ema_swing_matrix.csv", index=False)
 
+    # Longer trend-following extension for the strongest Swedish cross-sectional
+    # momentum family. This is a position-trading experiment, not a swing setup.
+    longtrend_specs = [
+        {"name": "rank85_stop3_exit200_hold180", "rank": 0.85, "stop": 3.0, "exit": 200, "hold": 180},
+        {"name": "rank90_stop3_exit200_hold180", "rank": 0.90, "stop": 3.0, "exit": 200, "hold": 180},
+        {"name": "rank95_stop3_exit200_hold180", "rank": 0.95, "stop": 3.0, "exit": 200, "hold": 180},
+        {"name": "rank90_stop4_exit200_hold180", "rank": 0.90, "stop": 4.0, "exit": 200, "hold": 180},
+        {"name": "rank90_stop3_exit100_hold180", "rank": 0.90, "stop": 3.0, "exit": 100, "hold": 180},
+        {"name": "rank90_stop3_exit200_hold120", "rank": 0.90, "stop": 3.0, "exit": 200, "hold": 120},
+    ]
+    longtrend_rows = []
+    for spec in longtrend_specs:
+        signals = {t: add_signals(d, swe_market_series, strategy="momentum_12_1",
+                    relative_rank=swe_rank[t], rank_threshold=spec["rank"])
+                   for t, d in swe_data.items()}
+        for cost_mult in (1.5, 2.5):
+            lt, le, _, lo = simulate_research(signals, swe_currencies, fx,
+                stop_atr=spec["stop"], target_r=None, max_hold=spec["hold"],
+                ema20_exit=False, donchian_exit=True,
+                donchian_exit_lookback=spec["exit"], cost_multiplier=cost_mult)
+            if len(le):
+                le = le.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or le.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = le.loc[(le.index.date >= pd.Timestamp(start_date).date()) &
+                            (le.index.date <= pd.Timestamp(end_date).date())]
+                tp = lt[lt.exit_date.between(start_date, end_date)] if len(lt) else lt
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                benchmark_return = None
+                if swe_benchmark is not None and len(ep) > 1:
+                    benchmark_curve = swe_benchmark.Close.reindex(
+                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                strategy_return = (ep.iloc[-1]/ep.iloc[0]-1)*100 if len(ep)>1 else None
+                longtrend_rows.append({
+                    "candidate": spec["name"], "rank_cutoff": spec["rank"],
+                    "stop_atr": spec["stop"], "exit_lookback": spec["exit"],
+                    "max_hold": spec["hold"], "cost_multiplier": cost_mult,
+                    "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
+                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                    "excess_return_pct": round(strategy_return-benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
+                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(profits/losses, 2) if losses else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": lo
+                })
+    longtrend_stress = pd.DataFrame(longtrend_rows)
+    longtrend_stress.to_csv(OUT / "sweden_longtrend_extension_stress.csv", index=False)
     # Original pullback swing setup: trend + rising EMA50 + positive 20/60 momentum,
     # RSI 40-55, low volume and close above the previous session high.
     pullback_regimes = {
@@ -1260,6 +1314,8 @@ def main():
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish long-trend exit extensions — position-trading research only",
+        "```", longtrend_stress.to_string(index=False), "```",
         "", "### Swedish short-horizon pullback risk-budget sensitivity — 0.5%–1.5% per trade",
         "```", pd.DataFrame(risk_sensitivity_rows).to_string(index=False), "```",
         "", "### Swedish pullback entry variants — fixed 15-session exit, 1.0x–2.5x costs",
