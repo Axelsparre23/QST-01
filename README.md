@@ -29,3 +29,5 @@ This is research software, not an execution system or investment advice. Current
 No OpenAI API key is required; reports are deterministic and do not use a paid AI API.
 
 Validation trigger added temporarily.
+
+Validation guard fixed.
