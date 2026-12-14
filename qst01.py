@@ -373,7 +373,11 @@ def main():
     # Sweden-only research universe avoids FX conversion charges and broadens
     # the investable local-stock cross-section without changing live plans.
     swe_universe = pd.read_csv(ROOT / "universe_swe_research.csv")
-    swe_data = dict(data)
+    if set(swe_universe.currency) != {"SEK"}:
+        raise ValueError("Sweden-only research universe must contain SEK listings only")
+    # Include only Swedish listings from the live universe; carrying over the
+    # full live universe here would mislabel DKK/EUR/CHF prices as SEK.
+    swe_data = {t: data[t] for t in data if currencies[t] == "SEK"}
     for row in swe_universe.itertuples(index=False):
         if row.ticker in swe_data:
             continue
