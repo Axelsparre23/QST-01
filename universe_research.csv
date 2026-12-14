@@ -1,0 +1,45 @@
+ticker,currency,name
+VOLV-B.ST,SEK,Volvo B
+SAAB-B.ST,SEK,Saab B
+HEXA-B.ST,SEK,Hexagon B
+ERIC-B.ST,SEK,Ericsson B
+ASSA-B.ST,SEK,Assa Abloy B
+ATCO-A.ST,SEK,Atlas Copco A
+NOVO-B.CO,DKK,Novo Nordisk
+DSV.CO,DKK,DSV
+SAP.DE,EUR,SAP
+SIE.DE,EUR,Siemens
+ASML.AS,EUR,ASML
+MC.PA,EUR,LVMH
+OR.PA,EUR,L'Oreal
+NESN.SW,CHF,Nestle
+RO.SW,CHF,Roche
+AZN.L,GBP,AstraZeneca
+SHEL.L,GBP,Shell
+HSBA.L,GBP,HSBC
+ULVR.L,GBP,Unilever
+GSK.L,GBP,GSK
+RIO.L,GBP,Rio Tinto
+LSEG.L,GBP,London Stock Exchange Group
+AIR.PA,EUR,Airbus
+SAF.PA,EUR,Safran
+SU.PA,EUR,Schneider Electric
+BNP.PA,EUR,BNP Paribas
+SAN.PA,EUR,Sanofi
+DG.PA,EUR,Vinci
+ALV.DE,EUR,Allianz
+DTE.DE,EUR,Deutsche Telekom
+IFX.DE,EUR,Infineon
+RHM.DE,EUR,Rheinmetall
+ADS.DE,EUR,Adidas
+INGA.AS,EUR,ING Group
+ADYEN.AS,EUR,Adyen
+PRX.AS,EUR,Prosus
+HEIA.AS,EUR,Heineken
+ABBN.SW,CHF,ABB
+NOVN.SW,CHF,Novartis
+ENEL.MI,EUR,Enel
+ENI.MI,EUR,Eni
+ISP.MI,EUR,Intesa Sanpaolo
+KNEBV.HE,EUR,Kone
+NOKIA.HE,EUR,Nokia
