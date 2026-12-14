@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 from email.utils import parsedate_to_datetime
 import re
-import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import pandas as pd
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
@@ -73,33 +73,40 @@ def classify(text):
 def main():
     universe = pd.read_csv(ROOT / "universe.csv")
     articles, errors = [], []
-    for row in universe.itertuples():
+    def fetch_company(row):
         company = str(row.name)
         query = '"' + company + '" stock'
-        try:
-            results = fetch_rss(query)
-            import unicodedata
-            def norm(value):
-                value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").lower()
-                return " ".join(re.findall(r"[a-z0-9]+", value))
-            company_terms = norm(company).split()
-            if company_terms and company_terms[-1] in {"a", "b"}:
-                company_terms = company_terms[:-1]
-            company_phrase = " ".join(company_terms)
-            excluded = ("stock price", "quote & history", "interactive stock chart",
-                        "option chain", "put stock", "call stock", "investment report",
-                        "price prediction", "share price history")
-            relevant = []
-            for article in results:
-                title = norm(article["title"])
-                if company_phrase and company_phrase in title and not any(x in title for x in excluded):
-                    relevant.append(article)
-            relevant.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-            articles.extend(relevant[:MAX_PER_COMPANY])
-        except Exception as exc:
-            errors.append(f"{company}: {type(exc).__name__}: {exc}")
-        time.sleep(0.25)
+        results = fetch_rss(query)
+        import unicodedata
+        def norm(value):
+            value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").lower()
+            return " ".join(re.findall(r"[a-z0-9]+", value))
+        company_terms = norm(company).split()
+        if company_terms and company_terms[-1] in {"a", "b"}:
+            company_terms = company_terms[:-1]
+        company_phrase = " ".join(company_terms)
+        excluded = ("stock price", "quote & history", "interactive stock chart",
+                    "option chain", "put stock", "call stock", "investment report",
+                    "price prediction", "share price history")
+        relevant = []
+        for article in results:
+            title = norm(article["title"])
+            if company_phrase and company_phrase in title and not any(x in title for x in excluded):
+                relevant.append(article)
+        relevant.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        return company, relevant[:MAX_PER_COMPANY]
 
+    # Parallel RSS retrieval reduces worst-case latency from N*TIMEOUT to
+    # approximately ceil(N/workers)*TIMEOUT, while retaining per-company errors.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(fetch_company, row): str(row.name) for row in universe.itertuples()}
+        for future in as_completed(futures):
+            company = futures[future]
+            try:
+                _, relevant = future.result()
+                articles.extend(relevant)
+            except Exception as exc:
+                errors.append(f"{company}: {type(exc).__name__}: {exc}")
     # Separate macro feed, filtered to European policy/index/rates themes and capped.
     try:
         macro_terms = ("european stocks", "european shares", "european markets", "eurozone",
