@@ -13,16 +13,16 @@ EXCHANGES = {"ST": "Nasdaq Stockholm", "CO": "Nasdaq Copenhagen", "DE": "Xetra",
              "AS": "Euronext Amsterdam", "PA": "Euronext Paris", "SW": "SIX Swiss"}
 
 def build_signal_table(rows):
-    """Build the active momentum signal table, including the empty-universe case."""
+    """Build the active swing signal table, including the empty-universe case."""
     columns = [
-        "ticker", "date", "close", "score", "rsi14", "rs20_pct", "rs60_pct", "momentum_12_1_pct",
-        "relative_rank_pct", "pullback_rsi_ok", "pullback_volume_ok", "above_ema200", "ema50_above_ema200",
+        "ticker", "date", "close", "score", "rsi14", "rs20_pct", "rs60_pct",
+        "pullback_rsi_ok", "pullback_volume_ok", "above_ema200", "ema50_above_ema200",
         "ema50_rising", "market_filter", "setup", "signal",
     ]
     table = pd.DataFrame(rows, columns=columns)
     return table.sort_values(
-        ["signal", "score", "relative_rank_pct"],
-        ascending=False,
+        ["signal", "score", "ticker"],
+        ascending=[False, False, True],
         kind="stable",
     ).reset_index(drop=True)
 
@@ -1385,6 +1385,9 @@ def main():
             "rs60_pct": round(float(z.rs60) * 100, 2),
             "pullback_rsi_ok": bool(z.pullback_rsi_ok),
             "pullback_volume_ok": bool(z.pullback_volume_ok),
+            "above_ema200": bool(z.close > z.ema200),
+            "ema50_above_ema200": bool(z.ema50 > z.ema200),
+            "ema50_rising": bool(z.ema_rising),
             "market_filter": "none", "setup": bool(z.setup), "signal": actionable,
         })
         if actionable:
