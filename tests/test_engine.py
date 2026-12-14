@@ -47,7 +47,7 @@ class EngineTests(unittest.TestCase):
         result = engine.period_table(equity, trades)
         self.assertIn("status", result.columns)
         self.assertTrue((result.loc[result.period != "full", "status"] ==
-                         "NO_ENTRIES_UNVALIDATED").all())
+                         "NO_CLOSED_TRADES_UNVALIDATED").all())
 
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
