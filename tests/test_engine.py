@@ -141,7 +141,7 @@ class EngineTests(unittest.TestCase):
     def test_simulator_supports_donchian_exit_without_fixed_target(self):
         dates = pd.bdate_range("2025-01-02", periods=5)
         frame = self.make_frame(dates, signal=[True, False, False, False, False],
-                                close=[100, 100, 90, 90, 90], low=[99, 99, 89, 89, 89])
+                                close=[100, 100, 90, 90, 90], low=[99, 99, 98, 98, 98])
         frame["low20_prev"] = [95, 95, 95, 95, 95]
         trades, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {},
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
