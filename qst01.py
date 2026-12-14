@@ -1,5 +1,6 @@
 from pathlib import Path
 import math
+import time
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -55,18 +56,37 @@ def add_signals(d, market_ok):
 def main():
     universe = pd.read_csv(ROOT / "universe.csv")
     tickers = universe.ticker.tolist()
-    raw = yf.download(tickers + ["^STOXX50E"], period="10y", auto_adjust=True,
-                      group_by="ticker", progress=False, threads=True)
+    # Download sequentially: concurrent yfinance calls can contend for its SQLite cookie cache
+    # and cause the benchmark request to fail with "database is locked".
     data = {}
-    for ticker in tickers + ["^STOXX50E"]:
-        try:
-            f = raw[ticker].dropna(subset=["Close"]) if isinstance(raw.columns, pd.MultiIndex) else raw.dropna(subset=["Close"])
-            if len(f) >= 220:
-                data[ticker] = indicators(f[["Open", "High", "Low", "Close", "Volume"]].dropna())
-        except Exception as exc:
-            print("Skip", ticker, str(exc))
+    def download_one(symbol):
+        last_error = None
+        for attempt in range(3):
+            try:
+                frame = yf.download(symbol, period="10y", auto_adjust=True,
+                                    progress=False, threads=False, timeout=30)
+                if frame is None or frame.empty:
+                    raise RuntimeError("empty price history")
+                if isinstance(frame.columns, pd.MultiIndex):
+                    frame.columns = frame.columns.get_level_values(0)
+                required = ["Open", "High", "Low", "Close", "Volume"]
+                frame = frame.loc[:, required].dropna(subset=["Close"])
+                if len(frame) < 220:
+                    raise RuntimeError("fewer than 220 daily observations")
+                return indicators(frame.dropna(subset=["Open", "High", "Low", "Close"]))
+            except Exception as exc:
+                last_error = exc
+                print(f"Download attempt {attempt + 1}/3 failed for {symbol}: {exc}")
+                time.sleep(2 * (attempt + 1))
+        print(f"Skip {symbol}: {last_error}")
+        return None
 
-    benchmark = data.pop("^STOXX50E", None)
+    benchmark = download_one("^STOXX50E")
+    for ticker in tickers:
+        result = download_one(ticker)
+        if result is not None:
+            data[ticker] = result
+
     if benchmark is None:
         raise RuntimeError("STOXX 50 benchmark data unavailable; market regime cannot be evaluated.")
     benchmark_sma = benchmark.close.rolling(200).mean()
