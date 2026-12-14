@@ -807,52 +807,6 @@ def main():
     pullback_donchian_experiments = pd.DataFrame(pullback_donchian_rows)
     pullback_donchian_experiments.to_csv(OUT / "sweden_pullback_donchian_swing_matrix.csv", index=False)
 
-    # Isolate the original pullback strategy exits from the Donchian swing grid:
-    # fixed 15-session cap, EMA20 exit on/off, and 1.5R/2R/no fixed target.
-    pullback_ema_rows = []
-    for regime_name, regime_series in pullback_regimes.items():
-        pullback_signals = {t: add_signals(d, regime_series, min_score=70, strategy="pullback")
-                            for t, d in swe_data.items()}
-        for target_r in (1.5, 2.0, None):
-          for ema_exit in (True, False):
-            pt, pe, _, po = engine.simulate(pullback_signals, swe_currencies, fx,
-                stop_atr=2.0, target_r=target_r, max_hold=15,
-                ema20_exit=ema_exit, donchian_exit=False, cost_multiplier=1.5)
-            if len(pe):
-                pe = pe.iloc[COMMON_WARMUP_SESSIONS:]
-            for period in ("full", "train_60", "validation_20", "test_20"):
-                base = periods[periods.period == period]
-                if base.empty or pe.empty:
-                    continue
-                start_date, end_date = base.iloc[0].start, base.iloc[0].end
-                ep = pe.loc[(pe.index.date >= pd.Timestamp(start_date).date()) &
-                            (pe.index.date <= pd.Timestamp(end_date).date())]
-                tp = pt[pt.exit_date.between(start_date, end_date)] if len(pt) else pt
-                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
-                wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
-                benchmark_return = None
-                if swe_benchmark is not None and len(ep) > 1:
-                    benchmark_curve = swe_benchmark.Close.reindex(
-                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
-                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
-                strategy_return = (ep.iloc[-1]/ep.iloc[0]-1)*100 if len(ep)>1 else None
-                pullback_ema_rows.append({
-                    "market_filter": regime_name, "target_r": target_r,
-                    "ema20_exit": ema_exit, "stop_atr": 2.0, "max_hold": 15,
-                    "cost_multiplier": 1.5, "period": period, "closed_trades": len(tp),
-                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
-                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
-                    "excess_return_pct": round(strategy_return-benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
-                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
-                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
-                    "profit_factor": round(wins/losses, 2) if losses else None,
-                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
-                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
-                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
-                    "positions_open_at_end": po
-                })
-    pullback_ema_experiments = pd.DataFrame(pullback_ema_rows)
-    pullback_ema_experiments.to_csv(OUT / "sweden_pullback_ema_exit_matrix.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
@@ -960,9 +914,7 @@ def main():
         "```", pd.DataFrame(robust_cost_rows).to_string(index=False), "```",
         "", "### Swedish short-horizon swing grid — 1.5x costs, all periods",
         "```", swing_experiments.to_string(index=False), "```",
-        "", "### Swedish pullback EMA20 / fixed-target exit grid — 1.5x costs",
-        "```", pullback_ema_experiments.to_string(index=False), "```",
-        "", "### Swedish pullback EMA20 swing grid — 1.5x costs, all periods",
+        "", "### Swedish pullback EMA20 / fixed-target exit grid — 1.5x costs, all periods",
         "```", pullback_ema_experiments.to_string(index=False), "```",
         "", "### Swedish pullback Donchian swing grid — 1.5x costs, all periods",
         "```", pullback_donchian_experiments.to_string(index=False), "```"
