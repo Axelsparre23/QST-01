@@ -5,6 +5,20 @@ from qst01 import apply_earnings_rule
 
 
 class EngineTests(unittest.TestCase):
+    def make_frame(self, dates, signal=None, close=None, low=None, high=None):
+        n = len(dates)
+        return pd.DataFrame({
+            "open": [100.0] * n,
+            "high": high or [101.0] * n,
+            "low": low or [99.0] * n,
+            "close": close or [100.0] * n,
+            "ema20": [90.0] * n,
+            "atr": [1.0] * n,
+            "signal": signal or [False] * n,
+            "score": [80.0] * n,
+            "rs60": [0.10] * n,
+        }, index=dates)
+
     def test_side_cost_includes_minimum_commission_and_slippage(self):
         self.assertAlmostEqual(engine.side_cost(1000, "SEK"), 11.0)
         self.assertAlmostEqual(engine.side_cost(1000, "EUR"), 13.5)
@@ -23,13 +37,8 @@ class EngineTests(unittest.TestCase):
 
     def test_simulator_enters_next_session_and_stops(self):
         dates = pd.to_datetime(["2025-01-02", "2025-01-03", "2025-01-06"])
-        frame = pd.DataFrame({
-            "open": [100, 100, 99], "high": [101, 101, 100],
-            "low": [99, 99, 97], "close": [100, 100, 98],
-            "ema20": [99, 99, 99], "atr": [1, 1, 1],
-            "signal": [True, False, False], "score": [80, 0, 0],
-            "rs60": [0.10, 0.0, 0.0],
-        }, index=dates)
+        frame = self.make_frame(dates, signal=[True, False, False],
+                                close=[100, 100, 98], low=[99, 99, 97])
         trades, equity, skipped, open_count = engine.simulate(
             {"TEST": frame}, {"TEST": "SEK"}, {})
         self.assertEqual(len(trades), 1)
@@ -38,6 +47,34 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(trades.iloc[0].exit_reason, "stop")
         self.assertLess(trades.iloc[0].pnl_sek, 0)
         self.assertEqual(open_count, 0)
+        self.assertIn("gross_pnl_sek", trades.columns)
+        self.assertIn("total_cost_sek", trades.columns)
+
+    def test_time_exit_is_at_most_fifteen_sessions(self):
+        dates = pd.bdate_range("2025-01-02", periods=20)
+        frame = self.make_frame(dates, signal=[True] + [False] * 19)
+        trades, _, _, open_count = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {})
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades.iloc[0].exit_reason, "time")
+        self.assertEqual(trades.iloc[0].sessions_held, engine.MAX_HOLD)
+        self.assertEqual(trades.iloc[0].exit_date, dates[engine.MAX_HOLD])
+
+    def test_final_open_position_is_liquidated_and_recorded(self):
+        dates = pd.bdate_range("2025-02-03", periods=2)
+        frame = self.make_frame(dates, signal=[True, False])
+        trades, equity, _, open_count = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {})
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades.iloc[0].exit_reason, "end_of_test")
+        self.assertEqual(trades.iloc[0].exit_date, dates[-1].date().isoformat())
+        self.assertEqual(open_count, 0)
+        self.assertAlmostEqual(equity.iloc[-1], 10000 + trades.iloc[0].pnl_sek, places=1)
+
+    def test_same_day_exit_does_not_schedule_reentry(self):
+        dates = pd.bdate_range("2025-03-03", periods=4)
+        frame = self.make_frame(dates, signal=[True, True, True, False],
+                                low=[99, 99, 97, 99])
+        trades, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {})
+        self.assertEqual(len(trades), 1)
 
     def test_zero_trade_periods_are_explicitly_unvalidated(self):
         dates = pd.bdate_range("2024-01-01", periods=300)
@@ -58,3 +95,7 @@ class EngineTests(unittest.TestCase):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, ["2025-01-07"], pd.Timestamp("2025-01-06").date())
         self.assertEqual(result["decision"], "WAIT (earnings due)")
+
+
+if __name__ == "__main__":
+    unittest.main()
