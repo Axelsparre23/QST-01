@@ -105,11 +105,13 @@ def indicators(frame):
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
-def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None, rank_threshold=0.70):
+def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None, rank_threshold=0.70, pullback_variant="strict"):
     if not 0 <= min_score <= 100:
         raise ValueError("min_score must be between 0 and 100")
     if strategy not in {"breakout", "pullback", "donchian", "momentum_12_1"}:
         raise ValueError("unknown strategy mode")
+    if pullback_variant not in {"strict", "no_volume", "wide_rsi", "wide_rsi_no_volume"}:
+        raise ValueError("unknown pullback variant")
     x = d.copy()
     x["trend"] = (x.close > x.ema20) & (x.ema20 > x.ema50) & (x.ema50 > x.ema200)
     x["ema_rising"] = x.ema50 > x.ema50_prev20
@@ -117,7 +119,11 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
     x["momentum"] = (x.rs20 > 0.02) & (x.rs60 > 0.05)
     x["volume_confirm"] = x.volume > 1.20 * x.volavg
     x["rsi_ok"] = x.rsi.between(55, 75)
-    x["pullback"] = x.rsi.between(40, 55) & (x.close > x.high1_prev) & (x.volume < x.volavg)
+    pullback_rsi_band = (35, 60) if pullback_variant in {"wide_rsi", "wide_rsi_no_volume"} else (40, 55)
+    pullback_volume_required = pullback_variant in {"strict", "wide_rsi"}
+    x["pullback_rsi_ok"] = x.rsi.between(*pullback_rsi_band)
+    x["pullback_volume_ok"] = (x.volume < x.volavg) if pullback_volume_required else True
+    x["pullback"] = x["pullback_rsi_ok"] & (x.close > x.high1_prev) & x["pullback_volume_ok"]
     x["donchian_breakout"] = False
     if relative_rank is not None:
         x["relative_rank"] = relative_rank.reindex(x.index, method="ffill")
@@ -152,7 +158,7 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
         x["score"] = (x.trend.astype(int) * 25 + x.ema_rising.astype(int) * 15 +
                       x.pullback.astype(int) * 20 + x.momentum.astype(int) * 20 +
                       (x.volume < x.volavg).astype(int) * 10 +
-                      x.rsi.between(40, 55).astype(int) * 10)
+                      x["pullback_rsi_ok"].astype(int) * 10)
         setup = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum & x.pullback
 
     x["market_ok"] = market_ok.reindex(x.index, method="ffill").fillna(False).astype(bool)
@@ -1041,6 +1047,54 @@ def main():
                 })
     short_swing_cost_stress = pd.DataFrame(short_swing_rows)
     short_swing_cost_stress.to_csv(OUT / "sweden_short_swing_candidate_cost_stress.csv", index=False)
+
+    # Entry-logic sensitivity for the short-swing pullback baseline. Exit is
+    # fixed at 2 ATR / 1.5R / 15 sessions; only RSI band and low-volume gate vary.
+    pullback_variant_rows = []
+    for variant in ("strict", "no_volume", "wide_rsi", "wide_rsi_no_volume"):
+      for regime_name, regime in (("NO_FILTER", pullback_regimes["NO_FILTER"]),
+                                  ("SWE_BREADTH_50", pullback_regimes["SWE_BREADTH_50"])):
+        signals = {t: add_signals(d, regime, min_score=70, strategy="pullback",
+                    pullback_variant=variant) for t, d in swe_data.items()}
+        for cost_mult in (1.0, 1.5, 2.0, 2.5):
+            vt, ve, _, vo = engine.simulate(signals, swe_currencies, fx,
+                stop_atr=2.0, target_r=1.5, max_hold=15, ema20_exit=False,
+                donchian_exit=False, cost_multiplier=cost_mult)
+            if len(ve):
+                ve = ve.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or ve.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = ve.loc[(ve.index.date >= pd.Timestamp(start_date).date()) &
+                            (ve.index.date <= pd.Timestamp(end_date).date())]
+                tp = vt[vt.exit_date.between(start_date, end_date)] if len(vt) else vt
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                benchmark_return = None
+                if swe_benchmark is not None and len(ep) > 1:
+                    benchmark_curve = swe_benchmark.Close.reindex(
+                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                strategy_return = (ep.iloc[-1]/ep.iloc[0]-1)*100 if len(ep)>1 else None
+                pullback_variant_rows.append({
+                    "entry_variant": variant, "market_filter": regime_name,
+                    "stop_atr": 2.0, "target_r": 1.5, "max_hold": 15,
+                    "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
+                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                    "excess_return_pct": round(strategy_return-benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
+                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(wins/losses, 2) if losses else None,
+                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": vo
+                })
+    pullback_variant_matrix = pd.DataFrame(pullback_variant_rows)
+    pullback_variant_matrix.to_csv(OUT / "sweden_pullback_entry_variant_matrix.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
@@ -1146,6 +1200,8 @@ def main():
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish short-horizon pullback risk-budget sensitivity — 0.5%–1.5% per trade",
         "```", pd.DataFrame(risk_sensitivity_rows).to_string(index=False), "```",
+        "", "### Swedish pullback entry variants — fixed 15-session exit, 1.0x–2.5x costs",
+        "```", pullback_variant_matrix.to_string(index=False), "```",
         "", "### Swedish short-horizon pullback swing candidates — 1.0x–2.5x cost stress",
         "```", short_swing_cost_stress.to_string(index=False), "```",
         "", "### Swedish higher-consistency momentum candidates — 1.0x–2.5x cost stress",
