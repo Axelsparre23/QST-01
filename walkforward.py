@@ -198,8 +198,8 @@ def run_walk_forward(signal_sets, configs, currencies, fx, benchmark=None,
         ordered = group.sort_values("fold")
         total_return = (capital_by_cost[float(cost)] / base_capital - 1) * 100
         benchmark_returns = ordered.test_benchmark_return_pct.dropna().astype(float).tolist()
-        benchmark_total = (math.prod(1 + value / 100 for value in benchmark_returns) - 1) * 100
-            if benchmark_returns else None
+        benchmark_total = ((math.prod(1 + value / 100 for value in benchmark_returns) - 1) * 100
+                           if benchmark_returns else None)
         pnl = float(ordered.test_net_pnl_sek.sum())
         valid_pf = ordered[ordered.test_profit_factor.notna()]
         summaries.append({
