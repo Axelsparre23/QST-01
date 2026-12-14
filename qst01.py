@@ -428,6 +428,45 @@ def main():
             })
     swe_experiments = pd.DataFrame(swe_rows)
     swe_experiments.to_csv(OUT / "sweden_universe_experiments.csv", index=False)
+
+    # Candidate chosen from the predeclared Swedish matrix: top 10%, SMA200, 50-day low exit.
+    candidate_signals = {t: add_signals(d, market_series, strategy="momentum_12_1",
+        relative_rank=swe_rank[t], rank_threshold=0.90) for t, d in swe_data.items()}
+    candidate_rows = []
+    for cost_mult in (1.0, 1.5, 2.0):
+        ct, ce, _, co = engine.simulate(candidate_signals, swe_currencies, fx,
+            stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
+            donchian_exit=True, donchian_exit_lookback=50, cost_multiplier=cost_mult)
+        if len(ce):
+            ce = ce.iloc[252:]
+        if cost_mult == 1.0:
+            ct.to_csv(OUT / "sweden_candidate_trades.csv", index=False)
+            ce.rename("equity_sek").to_csv(OUT / "sweden_candidate_equity.csv", index_label="date")
+            if len(ct):
+                ct.assign(exit_year=ct.exit_date.str[:4]).groupby("exit_year").pnl_sek.agg(
+                    ["count", "sum", "mean"]).round(2).to_csv(OUT / "sweden_candidate_by_year.csv")
+                ct.groupby("ticker").pnl_sek.agg(["count", "sum", "mean"]).round(2).to_csv(
+                    OUT / "sweden_candidate_by_ticker.csv")
+        for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or ce.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = ce.loc[(ce.index.date >= pd.Timestamp(start).date()) & (ce.index.date <= pd.Timestamp(end).date())]
+            tp = ct[ct.exit_date.between(start, end)] if len(ct) else ct
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            candidate_rows.append({
+                "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": co
+            })
+    pd.DataFrame(candidate_rows).to_csv(OUT / "sweden_candidate_cost_stress.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
