@@ -20,10 +20,13 @@ def choose_candidate(rows, min_trades=15, min_profit_factor=1.05,
         pf = row.get("profit_factor")
         ret = row.get("return_pct")
         drawdown = row.get("max_drawdown_pct")
-        if (trades < min_trades or pf is None or ret is None or drawdown is None
-                or not all(math.isfinite(float(x)) for x in (pf, ret, drawdown))):
+        if trades < min_trades or pf is None or ret is None or drawdown is None:
             continue
-        if float(pf) < min_profit_factor or float(ret) <= 0:
+        pf_value, return_value, drawdown_value = float(pf), float(ret), float(drawdown)
+        if (math.isnan(pf_value) or not math.isfinite(return_value)
+                or not math.isfinite(drawdown_value)):
+            continue
+        if pf_value < min_profit_factor or return_value <= 0:
             continue
         if float(drawdown) < max_drawdown_pct:
             continue
