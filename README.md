@@ -1,17 +1,19 @@
 # QST-01
 
-European-equity momentum swing-trading research and paper simulation. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
+European-equity quantitative momentum swing-trading research and paper simulation. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
 
 ## Run locally
 ```bash
 python -m pip install -r requirements.txt
 python qst01.py
+python news.py
 ```
 
 ## Outputs
-- `output/report.md`: next-session momentum plan and research summary
+- `output/report.md`: next-session momentum plan, news and event-risk overlay, research summary
 - `output/next_session_plan.csv`: ranked entry plans for the next trading session
 - `output/signals.csv`: latest momentum score and conditions for each instrument
+- `output/news.csv`: recent RSS headlines, heuristic sentiment, event flags and source links
 - `output/trades.csv`: historical simulated closed trades
 - `output/metrics.csv`: summary metrics
 
@@ -27,11 +29,11 @@ python qst01.py
 - Signal uses completed daily data after the close; entry plan is for the next session open
 - Gap filter: skip if next open is >0.5 ATR above signal-day close
 - Initial stop: 2 ATR below actual fill; target: 2R; exit below EMA20 or after 15 calendar days
-- Intended risk budget: 0.5% of 10,000 SEK per trade; sizing remains simplified
 
-## Timing and limitations
-The evening report is designed to be used the following trading session; no new morning report is needed. It cannot know the next opening price in advance. If the stock opens above the stated maximum entry, skip it rather than chase it. Stops and targets must be recalculated from the actual fill.
+## News overlay
+The workflow fetches recent public Google News RSS headlines for each universe company and European macro markets. VADER plus a small financial keyword adjustment labels headline sentiment; event keywords flag earnings, guidance, corporate actions, regulatory issues, capital actions and management changes. News is contextual risk information only and cannot create or raise a trade signal. Headlines must be opened and verified; RSS is incomplete and headline sentiment is noisy.
 
-This is research software, not an execution system or investment advice. Daily bars cannot resolve intraday stop/target ordering; stop-first is assumed. FX, taxes, commissions, slippage and overlapping portfolio exposure are simplified or omitted. Current constituents create survivorship bias. Historical results are exploratory and do not demonstrate future profitability.
+## Research limitations
+This is not yet an institutional-grade quant system. The current backtest is per-symbol rather than a synchronized portfolio simulation, and does not fully model concurrent exposure, cash, FX conversion, fees, taxes or slippage. Current constituents create survivorship bias. The Yahoo Finance feed can have gaps and adjusted-price quirks. Historical metrics are exploratory, not proof of predictive power. A proper next stage is point-in-time universe data, realistic costs, portfolio equity curve/drawdown/Sharpe, walk-forward validation and benchmark comparison.
 
-No OpenAI API key is required; reports are deterministic and do not use a paid AI API.
+This is research software, not an execution system or investment advice. It does not place live orders. No paid AI API key is required; news classification is deterministic and heuristic.
