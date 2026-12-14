@@ -183,6 +183,14 @@ class EngineTests(unittest.TestCase):
             relative_rank=rank, rank_threshold=0.70).signal.iloc[0])
         self.assertFalse(add_signals(frame, market, strategy="momentum_12_1",
             relative_rank=rank, rank_threshold=0.80).signal.iloc[0])
+    def test_filter_currency_data_excludes_foreign_listings(self):
+        data = {"VOLV-B.ST": "swedish", "NOVO-B.CO": "danish", "SAP.DE": "german"}
+        currencies = {"VOLV-B.ST": "SEK", "NOVO-B.CO": "DKK", "SAP.DE": "EUR"}
+        self.assertEqual(filter_currency_data(data, currencies, "SEK"),
+                         {"VOLV-B.ST": "swedish"})
+        with self.assertRaises(KeyError):
+            filter_currency_data(data, {"VOLV-B.ST": "SEK"}, "SEK")
+
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())
