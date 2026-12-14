@@ -701,6 +701,58 @@ def main():
     rank70_cost_stress = pd.DataFrame(rank70_cost_rows)
     rank70_cost_stress.to_csv(OUT / "sweden_rank70_omxspi_cost_stress.csv", index=False)
 
+    # Cost stress for two higher-consistency configurations from the 1.5x grid.
+    # These are exploratory candidates; no parameter is promoted automatically.
+    consistency_specs = [
+        {"name": "rank90_stop3_hold90", "rank": 0.90, "stop": 3.0, "hold": 90},
+        {"name": "rank85_stop4_hold90", "rank": 0.85, "stop": 4.0, "hold": 90},
+    ]
+    consistency_rows = []
+    for spec in consistency_specs:
+        spec_signals = {t: add_signals(d, swe_market_series, strategy="momentum_12_1",
+            relative_rank=swe_rank[t], rank_threshold=spec["rank"]) for t, d in swe_data.items()}
+        for cost_mult in (1.0, 1.5, 2.0, 2.5):
+            ct, ce, _, co = engine.simulate(spec_signals, swe_currencies, fx,
+                stop_atr=spec["stop"], target_r=None, max_hold=spec["hold"],
+                ema20_exit=False, donchian_exit=True, donchian_exit_lookback=100,
+                cost_multiplier=cost_mult)
+            if len(ce):
+                ce = ce.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or ce.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = ce.loc[(ce.index.date >= pd.Timestamp(start_date).date()) &
+                            (ce.index.date <= pd.Timestamp(end_date).date())]
+                tp = ct[ct.exit_date.between(start_date, end_date)] if len(ct) else ct
+                loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                benchmark_return = None
+                if swe_benchmark is not None and len(ep) > 1:
+                    benchmark_curve = swe_benchmark.Close.reindex(
+                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                strategy_return = (ep.iloc[-1]/ep.iloc[0]-1)*100 if len(ep)>1 else None
+                consistency_rows.append({
+                    "candidate": spec["name"], "rank_threshold": spec["rank"],
+                    "stop_atr": spec["stop"], "exit_lookback": 100,
+                    "max_hold": spec["hold"], "cost_multiplier": cost_mult,
+                    "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
+                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                    "excess_return_pct": round(strategy_return-benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
+                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(wins/loss, 2) if loss else None,
+                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": co
+                })
+    consistency_stress = pd.DataFrame(consistency_rows)
+    consistency_stress.to_csv(OUT / "sweden_consistency_candidate_cost_stress.csv", index=False)
+
     # Shorter swing-horizon research: 15/30-session caps, 20/50-session
     # trailing-low exits, fixed 1.5x costs. Kept separate from long-hold momentum.
     swing_regimes = {"SWE_BREADTH_50": swe_breadth >= 0.50}
@@ -966,6 +1018,8 @@ def main():
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish higher-consistency momentum candidates — 1.0x–2.5x cost stress",
+        "```", consistency_stress.to_string(index=False), "```",
         "", "### Swedish rank-70% OMXSPI momentum candidate — cost stress across all periods",
         "```", rank70_cost_stress.to_string(index=False), "```",
         "", "### Swedish top-5% breadth candidate — cost stress across all periods",
