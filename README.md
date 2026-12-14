@@ -18,22 +18,18 @@ python news.py
 - `output/metrics.csv`: summary metrics
 
 ## Strategy outline
-- Selected European large-cap equities in `universe.csv`
-- Market regime: STOXX 50 above its 200-day SMA
-- Momentum trend: close > EMA20 > EMA50 > EMA200, with EMA50 rising over 20 sessions
-- Breakout: close above the previous 20-session high
-- Relative strength: 20-session return > 2% and 60-session return > 5%
-- Volume confirmation: volume > 1.2 times its 20-day average
-- RSI confirmation: RSI14 between 55 and 75
-- Score threshold: 70/100, plus trend, rising EMA50, positive momentum and market regime
-- Signal uses completed daily data after the close; entry plan is for the next session open
-- Gap filter: skip if next open is >0.5 ATR above signal-day close
-- Initial stop: 2 ATR below actual fill; target: 2R; exit below EMA20 or after 15 calendar days
+- Universe: `universe.csv` (large caps). Regime: STOXX 50 above its 200-day SMA.
+- Score: EMA trend 25, rising EMA50 15, 20-day breakout 20, 20/60-day momentum 20, volume 10, RSI 10.
+- Signal: score >= 70 plus trend, rising EMA50, momentum and regime.
+- Entry at next open; skip if >0.5 ATR above the close or >1 ATR below it. No position if fees would exceed the stop risk.
+- Stop 2 ATR, target 2R. EMA20 exit or 15-session time exit fills at the following open.
 
-## News overlay
-The workflow fetches recent public Google News RSS headlines for each universe company and European macro markets. VADER plus a small financial keyword adjustment labels headline sentiment; event keywords flag earnings, guidance, corporate actions, regulatory issues, capital actions and management changes. News is contextual risk information only and cannot create or raise a trade signal. Headlines must be opened and verified; RSS is incomplete and headline sentiment is noisy.
+## Architecture
+`qst01.py` data, signals, plans, report; `engine.py` sizing, portfolio simulation, metrics;
+`news.py` headline overlay. Tests: `python -m unittest discover -s tests`.
 
-## Research limitations
-This is not yet an institutional-grade quant system. The current backtest is per-symbol rather than a synchronized portfolio simulation, and does not fully model concurrent exposure, cash, FX conversion, fees, taxes or slippage. Current constituents create survivorship bias. The Yahoo Finance feed can have gaps and adjusted-price quirks. Historical metrics are exploratory, not proof of predictive power. A proper next stage is point-in-time universe data, realistic costs, portfolio equity curve/drawdown/Sharpe, walk-forward validation and benchmark comparison.
-
-This is research software, not an execution system or investment advice. It does not place live orders. No paid AI API key is required; news classification is deterministic and heuristic.
+## Assumptions and limitations
+Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission, minimum fee,
+slippage and FX costs are assumptions. Data: Yahoo Finance and Google News RSS. Survivorship bias,
+earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, no walk-forward optimisation, price-only benchmark.
+Research software: no live orders, not investment advice.

@@ -54,14 +54,18 @@ def fetch_rss(query):
             items.append({"title": title, "url": link, "published": published, "source": source, "query": query})
     return items
 
+def has_term(text, terms):
+    """Whole-word match, so that 'fine' does not match 'refine'."""
+    return any(re.search(r"\b" + re.escape(t) + r"(?:s|d)?\b", text) for t in terms)
+
 def classify(text):
     lower = text.lower()
-    tags = [name for name, terms in EVENT_TERMS.items() if any(term in lower for term in terms)]
+    tags = [name for name, terms in EVENT_TERMS.items() if has_term(lower, terms)]
     score = ANALYZER.polarity_scores(text)["compound"]
     # Small finance-specific lexical adjustment; keep the raw VADER score visible.
-    if any(term in lower for term in POSITIVE):
+    if has_term(lower, POSITIVE):
         score = min(1.0, score + 0.15)
-    if any(term in lower for term in NEGATIVE):
+    if has_term(lower, NEGATIVE):
         score = max(-1.0, score - 0.20)
     sentiment = "positive" if score >= 0.20 else "negative" if score <= -0.20 else "neutral"
     return score, sentiment, ";".join(tags) if tags else "none"
@@ -150,6 +154,13 @@ def main():
               "- Negative headlines and event flags require manual verification before entry.",
               "- RSS coverage can be incomplete, duplicated, delayed, or misclassified; open the source article.",
               "- Earnings, regulatory, M&A and guidance headlines are event-risk warnings, not automatic sell signals."]
+    plan_file = OUT / "next_session_plan.csv"
+    if plan_file.exists():
+        for p in pd.read_csv(plan_file).to_dict("records"):
+            hits = df[df["query"] == '"' + str(p.get("company")) + '" stock'].head(5)
+            lines += ["", f"### News for candidate {p['ticker']}"]
+            lines += [f"- {r.published_utc} [{r.sentiment}] {r.title} ({r.source}) {r.url}"
+                      for r in hits.itertuples()] or ["- None retrieved; check company releases manually."]
     report = OUT / "report.md"
     with report.open("a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
