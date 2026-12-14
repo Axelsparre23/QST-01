@@ -528,8 +528,12 @@ def main():
 
     # Predeclared robustness grid. The current candidate is not promoted; this
     # checks alternative regime breadth, stop width, exit horizon and holding cap.
-    swe_breadth = pd.concat({t: (d.close > d.ema200).astype(float)
-                             for t, d in swe_data.items()}, axis=1).mean(axis=1)
+    swe_breadth_matrix = pd.concat(
+        {t: (d.close > d.ema200).astype(float) for t, d in swe_data.items()}, axis=1)
+    min_breadth_coverage = int(np.ceil(len(swe_data) * 0.70))
+    swe_breadth_coverage = swe_breadth_matrix.count(axis=1)
+    swe_breadth = swe_breadth_matrix.mean(axis=1).where(
+        swe_breadth_coverage >= min_breadth_coverage)
     regime_grid = {
         "STOXX_SMA200": market_series,
         "SWE_BREADTH_50": swe_breadth >= 0.50,
