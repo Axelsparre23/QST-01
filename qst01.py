@@ -368,6 +368,60 @@ def main():
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
 
+    # Sweden-only research universe avoids FX conversion charges and broadens
+    # the investable local-stock cross-section without changing live plans.
+    swe_universe = pd.read_csv(ROOT / "universe_swe_research.csv")
+    swe_data = dict(data)
+    for row in swe_universe.itertuples(index=False):
+        if row.ticker in swe_data:
+            continue
+        frame = download_history(row.ticker)
+        if frame is None:
+            warnings.append(f"{row.ticker}: Sweden research data unavailable; excluded")
+        else:
+            swe_data[row.ticker] = indicators(frame)
+    swe_currencies = {t: "SEK" for t in swe_data}
+    swe_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in swe_data.items()})
+    swe_rank = swe_momentum.rank(axis=1, pct=True)
+    swe_rows = []
+    for rank_cutoff in (0.70, 0.80, 0.90):
+      for regime_name, regime_series in (("SMA200", market_series),
+                                         ("no_market_filter", pd.Series(True, index=market_series.index))):
+        ss = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+                             relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
+              for t, d in swe_data.items()}
+        for exit_lookback in (20, 50):
+          st, se, _, so = engine.simulate(ss, swe_currencies, fx, stop_atr=3.0,
+              target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
+              donchian_exit_lookback=exit_lookback)
+          if len(se):
+              se = se.iloc[252:]
+          for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or se.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = se.loc[(se.index.date >= pd.Timestamp(start).date()) & (se.index.date <= pd.Timestamp(end).date())]
+            tp = st[st.exit_date.between(start, end)] if len(st) else st
+            gross = float(tp.gross_pnl_sek.sum()) if len(tp) else 0.0
+            costs = float(tp.total_cost_sek.sum()) if len(tp) else 0.0
+            net = float(tp.pnl_sek.sum()) if len(tp) else 0.0
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            swe_rows.append({
+                "universe_size": len(swe_data), "rank_cutoff": rank_cutoff,
+                "market_filter": regime_name, "exit_lookback": exit_lookback,
+                "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "gross_pnl_sek": round(gross, 2), "costs_sek": round(costs, 2),
+                "net_pnl_sek": round(net, 2), "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": so
+            })
+    swe_experiments = pd.DataFrame(swe_rows)
+    swe_experiments.to_csv(OUT / "sweden_universe_experiments.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
@@ -464,7 +518,7 @@ def main():
         "```", experiments.to_string(index=False), "```",
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Expanded-universe research",
-        f"Separate research universe: {len(research_data)} instruments available. Results in expanded_universe_experiments.csv; not used for live plans.",
+        f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. See expanded_universe_experiments.csv and sweden_universe_experiments.csv; neither changes live plans.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
         "- Today's large caps only: survivorship bias.",
