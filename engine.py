@@ -165,11 +165,11 @@ def simulate(scored, currencies, fx):
                 pending[t] = {"ticker": t, "close": bar.close, "atr": bar.atr,
                               "score": bar.score, "rs60": bar.rs60}
 
-        # 4. No unrecorded positions at the end of the test.
-        if date == dates[-1] and open_pos:
-            for t in list(open_pos):
-                if date in rows[t]:
-                    close_out(t, rows[t][date].close, date, "end_of_test")
+        # 4. Liquidate on each instrument's final available bar, not merely the
+        # final global date (some instruments have shorter/staler histories).
+        for t in list(open_pos):
+            if date == scored[t].index[-1]:
+                close_out(t, rows[t][date].close, date, "end_of_test")
 
         curve.append((date, cash + sum(p["shares"] * p["mark"] for p in open_pos.values())))
 
