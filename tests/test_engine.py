@@ -39,6 +39,15 @@ class EngineTests(unittest.TestCase):
         self.assertLessEqual(total_risk, 10000 * engine.RISK_FRACTION)
         self.assertLessEqual(notional + engine.side_cost(notional, "SEK", 1.0), 10000)
 
+    def test_position_size_risk_fraction_is_configurable(self):
+        conservative = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK",
+            stop_atr=2.0, risk_fraction=0.005)
+        aggressive = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK",
+            stop_atr=2.0, risk_fraction=0.01)
+        self.assertGreater(aggressive, conservative)
+        self.assertEqual(engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK",
+            risk_fraction=0), 0)
+
     def test_position_size_rejects_invalid_inputs(self):
         self.assertEqual(engine.position_size(10000, 10000, 0, 100, 1, 0, "EUR"), 0)
         self.assertEqual(engine.position_size(10000, 10000, 0, float("nan"), 1, 1, "SEK"), 0)
