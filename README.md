@@ -1,6 +1,6 @@
 # QST-01
 
-Swedish-equity cross-sectional momentum research and paper simulation. The default paper scanner uses a top-decile 12–1 momentum model; it does not submit broker orders. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
+Swedish-equity short-horizon swing-trading research and paper simulation. The default paper scanner uses a pullback-continuation setup with a hard maximum holding period of 15 trading sessions; it does not submit broker orders. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
 
 ## Run locally
 ```bash
@@ -32,17 +32,19 @@ python news.py
 - `output/sweden_candidate_cost_stress.csv` and `output/sweden_longhold_cost_stress.csv`: earlier candidate and longer-hold cost tests
 - `output/walk_forward_folds.csv` and `output/walk_forward_summary.csv`: rolling 3-year training / 1-year out-of-sample tests, with 1.5x and 2.0x cost assumptions
 
-## Active paper strategy
+## Active paper strategy — short swing trading
 - Universe: `universe_swe_research.csv`, Swedish SEK-listed equities.
-- Cross-sectional momentum: 12-month return excluding the most recent month; select the top 10% of the current universe.
-- Trend filters: close above EMA200, EMA50 above EMA200 and rising EMA50; require OMXSPI above its 200-day SMA.
-- Entry: next available session open; skip if more than 0.5 ATR above or 1 ATR below the signal close.
-- Initial stop: 3 ATR. Exit at the next open after a close below the prior 100-session low, or after 180 sessions. No fixed profit target.
+- Entry: pullback continuation in an aligned trend; close above EMA20 > EMA50 > EMA200, rising EMA50, positive 20/60-session momentum, RSI 40–55, close above prior session high, and score threshold 70.
+- Broad-market filter: none; individual-stock trend and momentum conditions remain mandatory.
+- Entry timing: next available session open; skip if more than 0.5 ATR above or 1 ATR below the signal close.
+- Initial stop: 3 ATR. Profit target: 2R. Additional exit: next open after a close below the prior 20-session low.
+- Maximum holding period: 15 trading sessions, including entry; positions are forced out at the next open when the cap is reached.
 - Risk controls remain 0.5% equity risk per trade, maximum five positions, 20% per position and 80% total exposure.
 - Paper simulation uses 1.5x the estimated transaction-cost model. Signals and reports are research only; no broker orders are sent.
+- This is an exploratory research candidate, not a claim of proven profitability.
 
 ## Research references
-The former breakout scanner and short-horizon swing variants remain in the historical experiment outputs for comparison. The selected momentum configuration is exploratory, was chosen after repeated inspection of the historical sample, and has not demonstrated benchmark outperformance. Future paper trading is required.
+The former breakout scanner and short-horizon swing variants remain in the historical experiment outputs for comparison. The long-horizon 12–1 momentum configurations remain research-only. The active short-swing candidate is exploratory and has not demonstrated robust benchmark outperformance. Future paper trading is required.
 
 ## Architecture
 `qst01.py` data, signals, plans, report; `engine.py` sizing, portfolio simulation, metrics;
