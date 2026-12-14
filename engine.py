@@ -111,6 +111,9 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
             "exit_cost_sek": round(exit_fee, 2),
             "total_cost_sek": round(total_cost, 2),
             "pnl_sek": round(pnl, 2),
+            "initial_risk_sek": round(p["risk_sek"], 2),
+            "initial_risk_pct_equity": round(p["risk_sek"] / p["entry_equity_sek"] * 100, 3),
+            "position_fraction_pct": round(p["entry_notional_sek"] / p["entry_equity_sek"] * 100, 3),
             "gross_r_multiple": round(gross_pnl / p["risk_sek"], 3),
             "r_multiple": round(pnl / p["risk_sek"], 3),
             "sessions_held": p["held"], "exit_reason": reason
@@ -147,7 +150,8 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
                 continue
             r = rate(t, date)
             exposure = sum(p["shares"] * p["mark"] for p in open_pos.values())
-            shares = position_size(cash + exposure, cash, exposure, bar.open,
+            entry_equity = cash + exposure
+            shares = position_size(entry_equity, cash, exposure, bar.open,
                                    o["atr"], r, currencies[t], stop_atr=stop_atr,
                                    cost_multiplier=cost_multiplier, risk_fraction=risk_fraction)
             if shares == 0:
@@ -161,6 +165,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
                 "date": date, "entry": bar.open, "shares": shares,
                 "entry_notional_sek": notional, "entry_fee_sek": entry_fee,
                 "risk_sek": shares * risk * r + 2 * entry_fee,
+                "entry_equity_sek": entry_equity,
                 "stop": bar.open - risk, "target": (bar.open + target_r * risk) if target_r is not None else math.inf,
                 "held": 1, "exit_next": None, "mark": bar.open * r
             }
