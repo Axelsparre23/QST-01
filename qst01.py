@@ -570,12 +570,17 @@ def main():
         "```", experiments.to_string(index=False), "```",
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Expanded-universe research",
-        f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. See expanded_universe_experiments.csv and sweden_universe_experiments.csv; neither changes live plans.",
+        f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. Neither changes live plans.",
+        "", "### Sweden-only research — full period and test period",
+        "```", swe_experiments[swe_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### European research — full period and test period",
+        "```", expanded_experiments[expanded_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
         "- Today's large caps only: survivorship bias.",
         "- Costs use Avanza Mini-style fee assumptions and assumed slippage; verify current market-specific fees and actual fills.",
-        "- Periods are chronological slices of a fixed rule set, not walk-forward optimisation. "
+        "- The historical test slice has now been inspected repeatedly during research; it is no longer a pristine holdout. Use future paper-trading data as the next untouched validation set. "
         "The test slice is not pristine if rules are later changed after viewing it.",
         "- Earnings dates come from Yahoo and are not applied in the backtest; no exchange-holiday calendar. A plan expires after the next session.",
         "- Research and paper trading only."]
