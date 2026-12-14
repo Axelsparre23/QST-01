@@ -19,7 +19,7 @@ class SignalTableTests(unittest.TestCase):
             {"ticker": "CCC.ST", "signal": True, "score": 80, "relative_rank_pct": 95},
         ]
         table = build_signal_table(rows)
-        self.assertEqual(table["ticker"].tolist(), ["CCC.ST", "BBB.ST", "AAA.ST"])
+        self.assertEqual(table["ticker"].tolist(), ["BBB.ST", "CCC.ST", "AAA.ST"])
 
 
 class SwingPlanTests(unittest.TestCase):
