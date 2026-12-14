@@ -33,7 +33,7 @@ def choose_candidate(rows, min_trades=15, min_profit_factor=1.05,
 
 
 def make_folds(dates, train_years=3, test_years=1, warmup=252):
-    """Create expanding-history, rolling one-year OOS folds after warm-up."""
+    """Create fixed-length rolling training windows and non-overlapping OOS folds."""
     dates = pd.DatetimeIndex(sorted(pd.to_datetime(dates).unique()))
     if len(dates) <= warmup + 2:
         return []
