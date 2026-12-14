@@ -9,7 +9,7 @@ class SignalTableTests(unittest.TestCase):
     def test_empty_active_universe_returns_valid_empty_table(self):
         table = build_signal_table([])
         self.assertTrue(table.empty)
-        self.assertIn("relative_rank_pct", table.columns)
+        self.assertIn("pullback_rsi_ok", table.columns)
         self.assertIn("signal", table.columns)
 
     def test_active_momentum_rows_sort_by_signal_score_and_rank(self):
