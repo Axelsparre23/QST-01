@@ -237,15 +237,20 @@ def build_plan(ticker, meta, d, fx_rate):
 COMMON_WARMUP_SESSIONS = 252
 
 def simulate_research(scored, currencies, fx, **kwargs):
-    """Backtest only after each instrument has 252 observations."""
-    warmed = {}
-    for ticker, frame in scored.items():
-        data = frame.copy()
-        if "signal" in data.columns:
-            data["signal"] = data["signal"].fillna(False).astype(bool)
-            data.iloc[:COMMON_WARMUP_SESSIONS, data.columns.get_loc("signal")] = False
-        warmed[ticker] = data
-    return engine.simulate(warmed, currencies, fx, **kwargs)
+    """Backtest only after each instrument has 252 observations.
+
+    Apply the mask once to each signal frame. Research grids reuse the same
+    scored frames across multiple cost/exit simulations, so copying every
+    ticker's full history on every simulation is unnecessary.
+    """
+    for frame in scored.values():
+        if frame.attrs.get("_qst01_warmup_applied", False):
+            continue
+        if "signal" in frame.columns:
+            frame["signal"] = frame["signal"].fillna(False).astype(bool)
+            frame.iloc[:COMMON_WARMUP_SESSIONS, frame.columns.get_loc("signal")] = False
+        frame.attrs["_qst01_warmup_applied"] = True
+    return engine.simulate(scored, currencies, fx, **kwargs)
 
 
 def main():
