@@ -36,6 +36,25 @@ def download_history(symbol):
             time.sleep(2 * (attempt + 1))
     return None
 
+def download_omxsgi_total_return():
+    """Fetch Nasdaq OMX Stockholm All-Share Gross Index (dividends reinvested) from FRED."""
+    url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=NASDAQOMXSGI"
+    try:
+        raw = pd.read_csv(url)
+        date_col = next(c for c in raw.columns if c.lower() in {"observation_date", "date"})
+        value_col = next(c for c in raw.columns if c != date_col)
+        values = pd.to_numeric(raw[value_col], errors="coerce")
+        dates = pd.to_datetime(raw[date_col], errors="coerce")
+        series = pd.Series(values.to_numpy(), index=dates).dropna()
+        series = series[~series.index.isna()].sort_index()
+        if len(series) < 220:
+            raise RuntimeError("OMXSGI history is too short")
+        return pd.DataFrame({"Close": series})
+    except Exception as exc:
+        print(f"OMXSGI total-return benchmark unavailable: {exc}")
+        return None
+
+
 def calculate_breadth(data, min_coverage=0.70):
     """Fraction of instruments above EMA200, requiring minimum valid coverage."""
     if not 0 < min_coverage <= 1:
@@ -417,18 +436,29 @@ def main():
     swe_rows = []
     # Compare the Europe-wide filter with a local Stockholm All-Share filter.
     # ^OMXSPI is the SEK-denominated OMX Stockholm All-Share price index.
-    swe_benchmark = download_history("^OMXSPI")
+    # Keep OMXSPI for the local market-regime filter, but compare returns
+    # against OMXSGI, which reinvests dividends like the adjusted stock prices.
+    swe_market_index = download_history("^OMXSPI")
+    swe_benchmark = download_omxsgi_total_return()
+    swe_benchmark_label = "OMXSGI gross total-return index"
+    if swe_benchmark is None:
+        if swe_market_index is not None:
+            swe_benchmark = swe_market_index
+            swe_benchmark_label = "OMXSPI price-only fallback"
+            warnings.append("OMXSGI unavailable; using price-only OMXSPI fallback for benchmark returns")
+        else:
+            warnings.append("Swedish benchmark unavailable; benchmark-relative returns omitted")
     swe_regimes = [
         ("STOXX50_SMA200", market_series),
         ("no_market_filter", pd.Series(True, index=market_series.index)),
     ]
-    if swe_benchmark is None:
-        warnings.append("OMXSPI benchmark unavailable; local Swedish market-filter experiments skipped")
+    if swe_market_index is None:
+        warnings.append("OMXSPI unavailable; local Swedish market-filter experiments skipped")
         # Fail closed: never let the rank-70 local-index candidate silently
         # run without its required local-market filter.
         swe_market_series = pd.Series(False, index=market_series.index)
     else:
-        swe_market_series = swe_benchmark.Close > swe_benchmark.Close.rolling(200).mean()
+        swe_market_series = swe_market_index.Close > swe_market_index.Close.rolling(200).mean()
         swe_regimes.insert(1, ("OMXSPI_SMA200", swe_market_series))
     for rank_cutoff in (0.70, 0.80, 0.90):
       for regime_name, regime_series in swe_regimes:
@@ -560,7 +590,7 @@ def main():
         "SWE_BREADTH_50": swe_breadth >= 0.50,
         "NO_FILTER": pd.Series(True, index=market_series.index),
     }
-    if swe_benchmark is not None:
+    if swe_market_index is not None:
         regime_grid["OMXSPI_SMA200"] = swe_market_series
     robustness_rows = []
     for rank_cutoff in (0.85, 0.90, 0.95):
@@ -704,7 +734,7 @@ def main():
     # Shorter swing-horizon research: 15/30-session caps, 20/50-session
     # trailing-low exits, fixed 1.5x costs. Kept separate from long-hold momentum.
     swing_regimes = {"SWE_BREADTH_50": swe_breadth >= 0.50}
-    if swe_benchmark is not None:
+    if swe_market_index is not None:
         swing_regimes["OMXSPI_SMA200"] = swe_market_series
     swing_rows = []
     for rank_cutoff in (0.70, 0.80, 0.90):
@@ -758,7 +788,7 @@ def main():
 
     # Original pullback-continuation setup tested as a true short swing strategy.
     pullback_regimes = {"SWE_BREADTH_50": swe_breadth >= 0.50}
-    if swe_benchmark is not None:
+    if swe_market_index is not None:
         pullback_regimes["OMXSPI_SMA200"] = swe_market_series
     pullback_regimes["NO_FILTER"] = pd.Series(True, index=market_series.index)
     pullback_ema_rows = []
@@ -958,7 +988,7 @@ def main():
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Expanded-universe research",
         f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. Neither changes live plans.",
-        "", "### Sweden-only research — all chronological periods (OMXSPI price-index benchmark)",
+        "", "### Sweden-only research — all chronological periods ({swe_benchmark_label})",
         "```", swe_experiments.to_string(index=False), "```",
         "", "### European research — all chronological periods",
         "```", expanded_experiments.to_string(index=False), "```",
@@ -976,7 +1006,7 @@ def main():
         "```", pullback_ema_experiments.to_string(index=False), "```",
         "", "### Swedish pullback Donchian swing grid — 1.5x costs, all periods",
         "```", pullback_donchian_experiments.to_string(index=False), "```"
-        "", "OMXSPI benchmark returns are price-only and exclude dividends; strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
+        "", "Benchmark: {swe_benchmark_label}. OMXSGI reinvests dividends; OMXSPI fallback is price-only. Strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
