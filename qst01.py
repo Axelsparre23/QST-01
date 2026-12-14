@@ -63,10 +63,9 @@ def indicators(frame):
 def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None):
     if not 0 <= min_score <= 100:
         raise ValueError("min_score must be between 0 and 100")
-    if strategy not in {"breakout", "pullback", "donchian"}:
-        raise ValueError("strategy must be breakout, pullback or donchian")
+    if strategy not in {"breakout", "pullback", "donchian", "momentum_12_1"}:
+        raise ValueError("unknown strategy mode")
     x = d.copy()
-    # Momentum continuation/breakout: all values are known at this session's close.
     x["trend"] = (x.close > x.ema20) & (x.ema20 > x.ema50) & (x.ema50 > x.ema200)
     x["ema_rising"] = x.ema50 > x.ema50_prev20
     x["breakout"] = x.close > x.high20_prev
@@ -74,13 +73,15 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
     x["volume_confirm"] = x.volume > 1.20 * x.volavg
     x["rsi_ok"] = x.rsi.between(55, 75)
     x["pullback"] = x.rsi.between(40, 55) & (x.close > x.high1_prev) & (x.volume < x.volavg)
+    x["donchian_breakout"] = False
     if relative_rank is not None:
         x["relative_rank"] = relative_rank.reindex(x.index, method="ffill")
     else:
         x["relative_rank"] = np.nan
+
     if strategy == "momentum_12_1":
-        if relative_rank is None:
-            raise ValueError("momentum_12_1 requires cross-sectional relative_rank")
+        if relative_rank is None or "mom_12_1" not in x.columns:
+            raise ValueError("momentum_12_1 requires mom_12_1 and cross-sectional relative_rank")
         x["score"] = ((x.close > x.ema200).astype(int) * 25 +
                       (x.ema50 > x.ema200).astype(int) * 25 +
                       x.ema_rising.astype(int) * 20 +
@@ -92,9 +93,6 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
         if "high55_prev" not in x.columns:
             raise ValueError("donchian strategy requires high55_prev indicator data")
         x["donchian_breakout"] = x.close > x.high55_prev
-    else:
-        x["donchian_breakout"] = False
-    if strategy == "donchian":
         x["score"] = (x.ema_rising.astype(int) * 30 +
                       (x.ema50 > x.ema200).astype(int) * 30 +
                       x.donchian_breakout.astype(int) * 25 +
@@ -111,6 +109,7 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
                       (x.volume < x.volavg).astype(int) * 10 +
                       x.rsi.between(40, 55).astype(int) * 10)
         setup = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum & x.pullback
+
     x["market_ok"] = market_ok.reindex(x.index, method="ffill").fillna(False).astype(bool)
     x["setup"] = setup
     x["signal"] = x.setup & x.market_ok
