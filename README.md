@@ -28,6 +28,7 @@ python news.py
 - `output/sweden_pullback_ema_swing_matrix.csv`: 15-session pullback entries with EMA20 exits
 - `output/sweden_pullback_donchian_swing_matrix.csv`: 10/15-session pullback entries with Donchian exits
 - `output/sweden_short_swing_candidate_cost_stress.csv`: short-horizon pullback candidates stress-tested at 1.0x–2.5x costs
+- `output/sweden_short_swing_risk_sensitivity.csv`: short-swing return/drawdown sensitivity to 0.5%–1.5% risk per trade
 - `output/sweden_candidate_cost_stress.csv` and `output/sweden_longhold_cost_stress.csv`: earlier candidate and longer-hold cost tests
 
 ## Strategy outline
