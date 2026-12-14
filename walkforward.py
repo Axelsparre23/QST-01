@@ -225,10 +225,8 @@ def run_walk_forward(signal_sets, configs, currencies, fx, benchmark=None,
             "selected_years": int((ordered.selected_candidate != "CASH").sum()),
             "oos_trades": int(ordered.test_trades.sum()),
             "compounded_oos_return_pct": round(total_return, 2),
-            "benchmark_compounded_return_pct": round(benchmark_compound, 2)
-                if benchmark_compound is not None else None,
-            "excess_vs_benchmark_pct": round(total_return - benchmark_compound, 2)
-                if benchmark_compound is not None else None,
+            "benchmark_compounded_return_pct": (round(benchmark_compound, 2) if benchmark_compound is not None else None),
+            "excess_vs_benchmark_pct": (round(total_return - benchmark_compound, 2) if benchmark_compound is not None else None),
             "net_pnl_sek": round(pnl, 2),
             "mean_test_profit_factor": round(float(valid_pf.test_profit_factor.mean()), 2)
                 if len(valid_pf) else None,
