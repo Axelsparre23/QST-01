@@ -666,6 +666,11 @@ def main():
         "```", swe_experiments[swe_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### European research — full period and test period",
         "```", expanded_experiments[expanded_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish candidate transaction-cost stress — full and test periods",
+        "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
+        "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
