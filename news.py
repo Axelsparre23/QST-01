@@ -74,8 +74,22 @@ def main():
         query = '"' + company + '" stock'
         try:
             results = fetch_rss(query)
-            terms = [t for t in re.findall(r"[a-z0-9]+", company.lower()) if len(t) >= 3]
-            relevant = [a for a in results if any(t in a["title"].lower() for t in terms)]
+            import unicodedata
+            def norm(value):
+                value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").lower()
+                return " ".join(re.findall(r"[a-z0-9]+", value))
+            company_terms = norm(company).split()
+            if company_terms and company_terms[-1] in {"a", "b"}:
+                company_terms = company_terms[:-1]
+            company_phrase = " ".join(company_terms)
+            excluded = ("stock price", "quote & history", "interactive stock chart",
+                        "option chain", "put stock", "call stock", "investment report",
+                        "price prediction", "share price history")
+            relevant = []
+            for article in results:
+                title = norm(article["title"])
+                if company_phrase and company_phrase in title and not any(x in title for x in excluded):
+                    relevant.append(article)
             relevant.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
             articles.extend(relevant[:MAX_PER_COMPANY])
         except Exception as exc:
@@ -84,9 +98,11 @@ def main():
 
     # Separate macro feed, filtered to European policy/index/rates themes and capped.
     try:
-        macro_terms = ("europe", "eurozone", "ecb", "euro", "stoxx", "dax", "ftse",
-                       "inflation", "interest rate", "central bank", "bond yields")
-        macro = fetch_rss("Europe ECB Eurozone inflation interest rates stocks")
+        macro_terms = ("european stocks", "european shares", "european markets", "eurozone",
+                       "ecb", "euro area", "stoxx", "dax", "ftse", "eurozone inflation",
+                       "europe inflation", "europe interest rates", "bank of england",
+                       "bund yields", "european central bank")
+        macro = fetch_rss("European stocks ECB Eurozone inflation interest rates")
         macro = [a for a in macro if any(t in a["title"].lower() for t in macro_terms)]
         macro.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
         articles.extend(macro[:15])
