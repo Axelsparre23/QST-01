@@ -360,5 +360,49 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(trades.ticker.tolist(), ["A"])
 
 
+    def test_promoted_momentum_plan_uses_three_atr_stop_and_long_trend_exit(self):
+        from qst01 import build_momentum_plan
+        date = pd.Timestamp("2026-12-11")
+        frame = pd.DataFrame({
+            "close": [100.0], "atr": [2.0], "score": [100],
+            "mom_12_1": [0.25], "rs60": [0.18],
+            "ema20": [98.0], "low": [95.0], "high": [105.0],
+        }, index=[date])
+        plan = build_momentum_plan(
+            "VOLV-B.ST", {"name": "Volvo B", "currency": "SEK"},
+            frame, 1.0, 0.95)
+        self.assertEqual(plan["stop_distance"], 6.0)
+        self.assertEqual(plan["stop_if_filled_at_close"], 94.0)
+        self.assertIsNone(plan["target_if_filled_at_close"])
+        self.assertIn("100-session low", plan["exit_rule"])
+        self.assertIn("180 sessions", plan["exit_rule"])
+        self.assertGreater(plan["shares"], 0)
+        self.assertLessEqual(plan["planned_max_loss_sek"],
+                             engine.CAPITAL * engine.RISK_FRACTION)
+
+    def test_promoted_momentum_signal_requires_top_decile_and_local_market_filter(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [110.0], "ema20": [105.0], "ema50": [104.0],
+            "ema200": [100.0], "ema50_prev20": [102.0],
+            "high20_prev": [108.0], "high1_prev": [109.0],
+            "high55_prev": [109.0], "low20_prev": [95.0],
+            "low50_prev": [90.0], "low100_prev": [85.0],
+            "low200_prev": [80.0], "rs20": [0.01], "rs60": [0.04],
+            "mom_12_1": [0.20], "volume": [100.0], "volavg": [100.0],
+            "rsi": [60.0],
+        }, index=dates)
+        market = pd.Series([True], index=dates)
+        top_decile = pd.Series([0.95], index=dates)
+        below_cutoff = pd.Series([0.89], index=dates)
+        self.assertTrue(add_signals(frame, market, strategy="momentum_12_1",
+            relative_rank=top_decile, rank_threshold=0.90).signal.iloc[0])
+        self.assertFalse(add_signals(frame, market, strategy="momentum_12_1",
+            relative_rank=below_cutoff, rank_threshold=0.90).signal.iloc[0])
+        self.assertFalse(add_signals(frame, pd.Series([False], index=dates),
+            strategy="momentum_12_1", relative_rank=top_decile,
+            rank_threshold=0.90).signal.iloc[0])
+
+
 if __name__ == "__main__":
     unittest.main()
