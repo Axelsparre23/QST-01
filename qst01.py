@@ -614,6 +614,9 @@ def main():
             robust_cost_rows.append({
                 "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
                 "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                "benchmark_return_pct": (round(engine.curve_stats(
+                    swe_benchmark.Close.reindex(swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                ).get("total_return_pct"), 2) if swe_benchmark is not None and len(ep)>1 else None),
                 "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
                 "profit_factor": round(wins/loss, 2) if loss else None,
                 "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
