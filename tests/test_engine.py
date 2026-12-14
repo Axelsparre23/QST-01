@@ -279,5 +279,31 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["decision"], "WAIT (earnings due)")
 
 
+    def test_research_simulation_blocks_first_252_observations_per_ticker(self):
+        from qst01 import simulate_research
+        dates = pd.bdate_range("2024-01-02", periods=270)
+        signals = [False] * 270
+        signals[0] = True
+        signals[252] = True
+        frame = self.make_frame(dates, signal=signals)
+        trades, _, _, _ = simulate_research({"TEST": frame}, {"TEST": "SEK"}, {})
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades.iloc[0].entry_date, dates[253].date().isoformat())
+
+    def test_research_warmup_is_per_instrument(self):
+        from qst01 import simulate_research
+        dates_a = pd.bdate_range("2024-01-02", periods=270)
+        dates_b = pd.bdate_range("2024-02-01", periods=270)
+        signals_a = [False] * 270
+        signals_b = [False] * 270
+        signals_a[252] = True
+        signals_b[100] = True
+        a = self.make_frame(dates_a, signal=signals_a)
+        b = self.make_frame(dates_b, signal=signals_b)
+        trades, _, _, _ = simulate_research(
+            {"A": a, "B": b}, {"A": "SEK", "B": "SEK"}, {})
+        self.assertEqual(trades.ticker.tolist(), ["A"])
+
+
 if __name__ == "__main__":
     unittest.main()
