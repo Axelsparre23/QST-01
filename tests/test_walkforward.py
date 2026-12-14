@@ -46,7 +46,7 @@ class WalkForwardTests(unittest.TestCase):
     def test_benchmark_return_includes_prior_close_for_cash_years(self):
         dates = pd.to_datetime(["2024-12-09", "2024-12-10", "2024-12-11", "2024-12-12"])
         benchmark = pd.Series([100.0, 105.0, 110.0, 121.0], index=dates)
-        result = walkforward._benchmark_return(benchmark, dates[2], dates[3])
+        # Start from the close immediately before the OOS window.\n        result = walkforward._benchmark_return(benchmark, dates[2], dates[3])
         self.assertAlmostEqual(result, (121.0 / 105.0 - 1.0) * 100.0, places=8)
 
     def test_benchmark_return_requires_prior_close(self):
