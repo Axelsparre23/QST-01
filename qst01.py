@@ -1098,7 +1098,7 @@ def main():
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Expanded-universe research",
         f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. Neither changes live plans.",
-        "", "### Sweden-only research — all chronological periods ({swe_benchmark_label})",
+        "", f"### Sweden-only research — all chronological periods ({swe_benchmark_label})",
         "```", swe_experiments.to_string(index=False), "```",
         "", "### European research — all chronological periods",
         "```", expanded_experiments.to_string(index=False), "```",
