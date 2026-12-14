@@ -231,6 +231,20 @@ def build_plan(ticker, meta, d, fx_rate):
         "upcoming_events": "NOT CHECKED: verify the earnings date before entry",
     }
 
+COMMON_WARMUP_SESSIONS = 252
+
+def simulate_research(scored, currencies, fx, **kwargs):
+    """Backtest only after each instrument has 252 observations."""
+    warmed = {}
+    for ticker, frame in scored.items():
+        data = frame.copy()
+        if "signal" in data.columns:
+            data["signal"] = data["signal"].fillna(False).astype(bool)
+            data.iloc[:COMMON_WARMUP_SESSIONS, data.columns.get_loc("signal")] = False
+        warmed[ticker] = data
+    return engine.simulate(warmed, currencies, fx, **kwargs)
+
+
 def main():
     universe = pd.read_csv(ROOT / "universe.csv")
     meta = {r.ticker: {"name": r.name, "currency": r.currency} for r in universe.itertuples(index=False)}
@@ -299,9 +313,8 @@ def main():
             plans.append(apply_earnings_rule(plan, fetch_earnings_dates(ticker), today))
     plans.sort(key=lambda p: (-p["score"], -p["rs60_pct"], p["ticker"]))
 
-    trades, equity, skipped, still_open = engine.simulate(scored, currencies, fx)
+    trades, equity, skipped, still_open = simulate_research(scored, currencies, fx)
     # Common 252-session warm-up across all strategies.
-    COMMON_WARMUP_SESSIONS = 252
     if len(equity):
         equity = equity.iloc[COMMON_WARMUP_SESSIONS:]
     bench_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
@@ -314,7 +327,7 @@ def main():
                    for t, d in data.items()}
         for ema_exit in (True, False):
             for target_r in (1.5, 2.0, 2.5):
-                variant_trades, variant_equity, _, variant_open = engine.simulate(
+                variant_trades, variant_equity, _, variant_open = simulate_research(
                     variant, currencies, fx, stop_atr=2.0, target_r=target_r,
                     max_hold=15, ema20_exit=ema_exit)
                 if len(variant_equity):
@@ -349,7 +362,7 @@ def main():
     # 20-day low exit, no fixed profit target, 60-session max hold.
     donchian_signals = {t: add_signals(d, market_series, min_score=70, strategy="donchian")
                         for t, d in data.items()}
-    dt, de, _, do = engine.simulate(donchian_signals, currencies, fx,
+    dt, de, _, do = simulate_research(donchian_signals, currencies, fx,
         stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
     if len(de):
         de = de.iloc[COMMON_WARMUP_SESSIONS:]
@@ -387,7 +400,7 @@ def main():
                              relative_rank=momentum_rank[t], rank_threshold=rank_cutoff)
               for t, d in data.items()}
         for exit_lookback in (20, 50):
-          mt, me, _, mo = engine.simulate(ms, currencies, fx, stop_atr=3.0,
+          mt, me, _, mo = simulate_research(ms, currencies, fx, stop_atr=3.0,
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(me):
@@ -472,7 +485,7 @@ def main():
                              relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
               for t, d in swe_data.items()}
         for exit_lookback in (20, 50):
-          st, se, _, so = engine.simulate(ss, swe_currencies, fx, stop_atr=3.0,
+          st, se, _, so = simulate_research(ss, swe_currencies, fx, stop_atr=3.0,
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(se):
@@ -517,7 +530,7 @@ def main():
         relative_rank=swe_rank[t], rank_threshold=0.90) for t, d in swe_data.items()}
     candidate_rows = []
     for cost_mult in (1.0, 1.5, 2.0):
-        ct, ce, _, co = engine.simulate(candidate_signals, swe_currencies, fx,
+        ct, ce, _, co = simulate_research(candidate_signals, swe_currencies, fx,
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
             donchian_exit=True, donchian_exit_lookback=50, cost_multiplier=cost_mult)
         if len(ce):
@@ -553,7 +566,7 @@ def main():
     # Long-hold stress: 100-session low exit, 120-session maximum holding period.
     longhold_rows = []
     for cost_mult in (1.0, 1.5, 2.0):
-        lt, le, _, lo = engine.simulate(candidate_signals, swe_currencies, fx,
+        lt, le, _, lo = simulate_research(candidate_signals, swe_currencies, fx,
             stop_atr=3.0, target_r=None, max_hold=120, ema20_exit=False,
             donchian_exit=True, donchian_exit_lookback=100, cost_multiplier=cost_mult)
         if len(le):
@@ -610,7 +623,7 @@ def main():
          for exit_lookback in (50, 100):
           for max_hold in (60, 90):
            for cost_mult in (1.5,):
-            rt, re, _, ro = engine.simulate(signals, swe_currencies, fx,
+            rt, re, _, ro = simulate_research(signals, swe_currencies, fx,
                 stop_atr=stop_atr, target_r=None, max_hold=max_hold,
                 ema20_exit=False, donchian_exit=True,
                 donchian_exit_lookback=exit_lookback, cost_multiplier=cost_mult)
@@ -656,7 +669,7 @@ def main():
         for t, d in swe_data.items()}
     robust_cost_rows = []
     for cost_mult in (1.0, 1.5, 2.0, 2.5):
-        rct, rce, _, rco = engine.simulate(robust_candidate_signals, swe_currencies, fx,
+        rct, rce, _, rco = simulate_research(robust_candidate_signals, swe_currencies, fx,
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
             donchian_exit=True, donchian_exit_lookback=100, cost_multiplier=cost_mult)
         if len(rce):
@@ -700,7 +713,7 @@ def main():
         relative_rank=swe_rank[t], rank_threshold=0.70) for t, d in swe_data.items()}
     rank70_cost_rows = []
     for cost_mult in (1.0, 1.5, 2.0, 2.5):
-        r70t, r70e, _, r70o = engine.simulate(rank70_signals, swe_currencies, fx,
+        r70t, r70e, _, r70o = simulate_research(rank70_signals, swe_currencies, fx,
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
             donchian_exit=True, donchian_exit_lookback=20, cost_multiplier=cost_mult)
         if len(r70e):
@@ -749,7 +762,7 @@ def main():
         spec_signals = {t: add_signals(d, swe_market_series, strategy="momentum_12_1",
             relative_rank=swe_rank[t], rank_threshold=spec["rank"]) for t, d in swe_data.items()}
         for cost_mult in (1.0, 1.5, 2.0, 2.5):
-            ct, ce, _, co = engine.simulate(spec_signals, swe_currencies, fx,
+            ct, ce, _, co = simulate_research(spec_signals, swe_currencies, fx,
                 stop_atr=spec["stop"], target_r=None, max_hold=spec["hold"],
                 ema20_exit=False, donchian_exit=True, donchian_exit_lookback=100,
                 cost_multiplier=cost_mult)
@@ -804,7 +817,7 @@ def main():
         for stop_atr in (2.0, 3.0):
          for exit_lookback in (20, 50):
           for max_hold in (15, 30):
-            swt, swe, _, swo = engine.simulate(swing_signals, swe_currencies, fx,
+            swt, swe, _, swo = simulate_research(swing_signals, swe_currencies, fx,
                 stop_atr=stop_atr, target_r=None, max_hold=max_hold,
                 ema20_exit=False, donchian_exit=True,
                 donchian_exit_lookback=exit_lookback, cost_multiplier=1.5)
@@ -859,7 +872,7 @@ def main():
     for regime_name, pullback_signals in pullback_signals_by_regime.items():
       for target_r in (1.5, 2.0, None):
        for ema_exit in (True, False):
-        pt, pe, _, po = engine.simulate(pullback_signals, swe_currencies, fx,
+        pt, pe, _, po = simulate_research(pullback_signals, swe_currencies, fx,
             stop_atr=2.0, target_r=target_r, max_hold=15,
             ema20_exit=ema_exit, donchian_exit=False, cost_multiplier=1.5)
         if len(pe):
@@ -914,7 +927,7 @@ def main():
           for exit_lookback in (10, 20):
            for max_hold in (10, 15):
             for target_r in (2.0, None):
-                pt, pe, _, po = engine.simulate(pullback_signals, swe_currencies, fx,
+                pt, pe, _, po = simulate_research(pullback_signals, swe_currencies, fx,
                     stop_atr=stop_atr, target_r=target_r, max_hold=max_hold,
                     ema20_exit=False, donchian_exit=True,
                     donchian_exit_lookback=exit_lookback, cost_multiplier=1.5)
@@ -968,7 +981,7 @@ def main():
         signals = {t: add_signals(d, regime, min_score=70, strategy="pullback")
                    for t, d in swe_data.items()}
         for cost_mult in (1.0, 1.5, 2.0, 2.5):
-            st, se, _, so = engine.simulate(signals, swe_currencies, fx,
+            st, se, _, so = simulate_research(signals, swe_currencies, fx,
                 stop_atr=spec["stop"], target_r=spec["target"], max_hold=spec["hold"],
                 ema20_exit=spec["ema"], donchian_exit=spec["exit"] is not None,
                 donchian_exit_lookback=spec["exit"] or 20, cost_multiplier=cost_mult)
@@ -1019,7 +1032,7 @@ def main():
         signals = {t: add_signals(d, regime, min_score=70, strategy="pullback",
                     pullback_variant=variant) for t, d in swe_data.items()}
         for cost_mult in (1.0, 1.5, 2.0, 2.5):
-            vt, ve, _, vo = engine.simulate(signals, swe_currencies, fx,
+            vt, ve, _, vo = simulate_research(signals, swe_currencies, fx,
                 stop_atr=2.0, target_r=1.5, max_hold=15, ema20_exit=False,
                 donchian_exit=False, cost_multiplier=cost_mult)
             if len(ve):
@@ -1065,7 +1078,7 @@ def main():
     risk_signals = {t: add_signals(d, risk_regime, min_score=70, strategy="pullback")
                     for t, d in swe_data.items()}
     for risk_fraction in (0.005, 0.0075, 0.01, 0.0125, 0.015):
-        rt, re, _, ro = engine.simulate(risk_signals, swe_currencies, fx,
+        rt, re, _, ro = simulate_research(risk_signals, swe_currencies, fx,
             stop_atr=risk_spec["stop"], target_r=risk_spec["target"],
             max_hold=risk_spec["hold"], ema20_exit=risk_spec["ema"],
             donchian_exit=True, donchian_exit_lookback=risk_spec["exit"],
@@ -1106,7 +1119,7 @@ def main():
                              relative_rank=expanded_rank[t], rank_threshold=rank_cutoff)
               for t, d in research_data.items()}
         for exit_lookback in (20, 50):
-          et, ee, _, eo = engine.simulate(es, research_currencies, fx, stop_atr=3.0,
+          et, ee, _, eo = simulate_research(es, research_currencies, fx, stop_atr=3.0,
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(ee):
