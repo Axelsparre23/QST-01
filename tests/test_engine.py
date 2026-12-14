@@ -262,18 +262,20 @@ class EngineTests(unittest.TestCase):
             relative_rank=rank, rank_threshold=0.80).signal.iloc[0])
     def test_indicators_include_100_session_prior_low(self):
         from qst01 import indicators
-        idx = pd.bdate_range("2020-01-01", periods=130)
+        idx = pd.bdate_range("2020-01-01", periods=230)
         frame = pd.DataFrame({
-            "Open": range(100, 230), "High": range(101, 231),
-            "Low": range(99, 229), "Close": range(100, 230),
-            "Volume": [1000] * 130
+            "Open": range(100, 330), "High": range(101, 331),
+            "Low": range(99, 329), "Close": range(100, 330),
+            "Volume": [1000] * 230
         }, index=idx)
         result = indicators(frame)
         self.assertIn("low10_prev", result.columns)
         self.assertEqual(result["low10_prev"].iloc[10], 99.0)
         self.assertEqual(result["low10_prev"].iloc[11], 100.0)
         self.assertIn("low100_prev", result.columns)
-        self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
+        self.assertAlmostEqual(result["low100_prev"].iloc[-1], 228.0)
+        self.assertIn("low200_prev", result.columns)
+        self.assertAlmostEqual(result["low200_prev"].iloc[-1], 128.0)
     @patch("qst01.pd.read_csv")
     def test_omxsgi_total_return_benchmark_parses_fred_series(self, mock_read_csv):
         dates = pd.bdate_range("2020-01-01", periods=230)
