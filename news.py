@@ -70,16 +70,26 @@ def main():
     universe = pd.read_csv(ROOT / "universe.csv")
     articles, errors = [], []
     for row in universe.itertuples():
-        query = '"' + str(row.name) + '" stock'
+        company = str(row.name)
+        query = '"' + company + '" stock'
         try:
-            articles.extend(fetch_rss(query))
+            results = fetch_rss(query)
+            terms = [t for t in re.findall(r"[a-z0-9]+", company.lower()) if len(t) >= 3]
+            relevant = [a for a in results if any(t in a["title"].lower() for t in terms)]
+            relevant.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+            articles.extend(relevant[:MAX_PER_COMPANY])
         except Exception as exc:
-            errors.append(f"{row.name}: {type(exc).__name__}: {exc}")
+            errors.append(f"{company}: {type(exc).__name__}: {exc}")
         time.sleep(0.25)
 
-    # Also collect broad European macro/market headlines for regime context.
+    # Separate macro feed, filtered to European policy/index/rates themes and capped.
     try:
-        articles.extend(fetch_rss("Europe stocks ECB inflation interest rates markets"))
+        macro_terms = ("europe", "eurozone", "ecb", "euro", "stoxx", "dax", "ftse",
+                       "inflation", "interest rate", "central bank", "bond yields")
+        macro = fetch_rss("Europe ECB Eurozone inflation interest rates stocks")
+        macro = [a for a in macro if any(t in a["title"].lower() for t in macro_terms)]
+        macro.sort(key=lambda a: a["published"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        articles.extend(macro[:15])
     except Exception as exc:
         errors.append(f"European macro: {type(exc).__name__}: {exc}")
 
