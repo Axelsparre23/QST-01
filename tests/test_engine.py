@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule, add_signals, filter_currency_data
+from qst01 import apply_earnings_rule, add_signals, filter_currency_data, filter_currency_data
 
 
 class EngineTests(unittest.TestCase):
@@ -191,6 +191,15 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             filter_currency_data(data, {"VOLV-B.ST": "SEK"}, "SEK")
 
+    def test_swedish_research_filter_excludes_foreign_currencies(self):
+        data = {"VOLV-B.ST": pd.DataFrame({"close": [1]}),
+                "NOVO-B.CO": pd.DataFrame({"close": [1]}),
+                "SAP.DE": pd.DataFrame({"close": [1]})}
+        currencies = {"VOLV-B.ST": "SEK", "NOVO-B.CO": "DKK", "SAP.DE": "EUR"}
+        filtered = filter_currency_data(data, currencies, "SEK")
+        self.assertEqual(list(filtered), ["VOLV-B.ST"])
+        with self.assertRaises(KeyError):
+            filter_currency_data(data, {"VOLV-B.ST": "SEK"}, "SEK")
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())
