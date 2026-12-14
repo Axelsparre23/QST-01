@@ -183,7 +183,7 @@ def main():
         stale = d.index[-1] < latest_date or (today - d.index[-1].date()).days > 4
         if stale:
             warnings.append(f"{ticker}: stale, last bar {d.index[-1].date()}; not actionable")
-        actionable = bool(z.signal) and not stale and z.atr > 0
+        actionable = bool(z.signal) and not stale and not benchmark_stale and z.atr > 0
         rows.append({"ticker": ticker, "date": d.index[-1].date().isoformat(),
             "close": round(float(z.close), 3), "score": int(z.score),
             "rsi14": round(float(z.rsi), 2), "rs20_pct": round(float(z.rs20) * 100, 2),
