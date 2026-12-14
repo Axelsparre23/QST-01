@@ -989,7 +989,7 @@ def main():
          "stop": 3.0, "exit": 20, "hold": 15, "target": 2.0, "ema": False},
         {"name": "pullback_breadth_3atr_low10_15d_2r", "filter": "SWE_BREADTH_50",
          "stop": 3.0, "exit": 10, "hold": 15, "target": 2.0, "ema": False},
-        {"name": "pullback_no_filter_2atr_ema15_1p5r", "filter": "NO_FILTER",
+        {"name": "pullback_no_filter_2atr_no_ema_exit_15d_1p5r", "filter": "NO_FILTER",
          "stop": 2.0, "exit": None, "hold": 15, "target": 1.5, "ema": False},
     ]
     short_swing_rows = []
