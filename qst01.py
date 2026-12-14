@@ -423,7 +423,10 @@ def main():
         ("no_market_filter", pd.Series(True, index=market_series.index)),
     ]
     if swe_benchmark is None:
-        warnings.append("OMXSPI benchmark unavailable; local Swedish market-filter experiment skipped")
+        warnings.append("OMXSPI benchmark unavailable; local Swedish market-filter experiments skipped")
+        # Fail closed: never let the rank-70 local-index candidate silently
+        # run without its required local-market filter.
+        swe_market_series = pd.Series(False, index=market_series.index)
     else:
         swe_market_series = swe_benchmark.Close > swe_benchmark.Close.rolling(200).mean()
         swe_regimes.insert(1, ("OMXSPI_SMA200", swe_market_series))
