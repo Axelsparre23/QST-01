@@ -73,7 +73,12 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout"):
     x["volume_confirm"] = x.volume > 1.20 * x.volavg
     x["rsi_ok"] = x.rsi.between(55, 75)
     x["pullback"] = x.rsi.between(40, 55) & (x.close > x.high1_prev) & (x.volume < x.volavg)
-    x["donchian_breakout"] = x.close > x.high55_prev
+    if strategy == "donchian":
+        if "high55_prev" not in x.columns:
+            raise ValueError("donchian strategy requires high55_prev indicator data")
+        x["donchian_breakout"] = x.close > x.high55_prev
+    else:
+        x["donchian_breakout"] = False
     if strategy == "donchian":
         x["score"] = (x.ema_rising.astype(int) * 30 +
                       (x.ema50 > x.ema200).astype(int) * 30 +
