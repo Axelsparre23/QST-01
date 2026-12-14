@@ -104,7 +104,7 @@ class EngineTests(unittest.TestCase):
         dates = pd.bdate_range("2025-01-02", periods=6)
         frame = self.make_frame(dates, signal=[True, False, False, False, False, False],
                                 close=[100, 100, 89, 100, 100, 100],
-                                low=[99, 99, 89, 99, 99, 99])
+                                low=[99, 99, 99, 99, 99, 99])
         # Entry is 100; close below EMA20 schedules exit for the following open.
         on, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {}, ema20_exit=True)
         off, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {}, ema20_exit=False)
