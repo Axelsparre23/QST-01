@@ -696,6 +696,59 @@ def main():
                 })
     swing_experiments = pd.DataFrame(swing_rows)
     swing_experiments.to_csv(OUT / "sweden_swing_horizon_matrix.csv", index=False)
+
+    # Original pullback swing setup: trend + rising EMA50 + positive 20/60 momentum,
+    # RSI 40-55, low volume and close above the previous session high.
+    pullback_regimes = {
+        "SWE_BREADTH_50": swe_breadth >= 0.50,
+        "NO_FILTER": pd.Series(True, index=market_series.index),
+    }
+    if swe_benchmark is not None:
+        pullback_regimes["OMXSPI_SMA200"] = swe_market_series
+    pullback_rows = []
+    for regime_name, regime_series in pullback_regimes.items():
+        pullback_signals = {t: add_signals(d, regime_series, min_score=70, strategy="pullback")
+                            for t, d in swe_data.items()}
+        for stop_atr in (2.0, 3.0):
+          for exit_lookback in (10, 20):
+           for max_hold in (10, 15):
+            for target_r in (2.0, None):
+                pt, pe, _, po = engine.simulate(pullback_signals, swe_currencies, fx,
+                    stop_atr=stop_atr, target_r=target_r, max_hold=max_hold,
+                    ema20_exit=False, donchian_exit=True,
+                    donchian_exit_lookback=exit_lookback, cost_multiplier=1.5)
+                if len(pe):
+                    pe = pe.iloc[COMMON_WARMUP_SESSIONS:]
+                for period in ("full", "train_60", "validation_20", "test_20"):
+                    base = periods[periods.period == period]
+                    if base.empty or pe.empty:
+                        continue
+                    start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                    ep = pe.loc[(pe.index.date >= pd.Timestamp(start_date).date()) &
+                                (pe.index.date <= pd.Timestamp(end_date).date())]
+                    tp = pt[pt.exit_date.between(start_date, end_date)] if len(pt) else pt
+                    losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                    profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                    benchmark_return = None
+                    if swe_benchmark is not None and len(ep) > 1:
+                        benchmark_curve = swe_benchmark.Close.reindex(
+                            swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                        benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                    pullback_rows.append({
+                        "market_filter": regime_name, "stop_atr": stop_atr,
+                        "exit_lookback": exit_lookback, "max_hold": max_hold,
+                        "target_r": target_r, "cost_multiplier": 1.5,
+                        "period": period, "closed_trades": len(tp),
+                        "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                        "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                        "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                        "profit_factor": round(profits/losses, 2) if losses else None,
+                        "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                        "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                        "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                        "positions_open_at_end": po
+                    })
+    pd.DataFrame(pullback_rows).to_csv(OUT / "sweden_pullback_swing_matrix.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
