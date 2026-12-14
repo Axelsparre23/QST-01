@@ -146,6 +146,22 @@ class EngineTests(unittest.TestCase):
         trades, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {},
             stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
         self.assertEqual(trades.iloc[0].exit_reason, "donchian20")
+    def test_cross_sectional_12_1_momentum_requires_top_rank(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [110.0], "ema20": [105.0], "ema50": [104.0],
+            "ema200": [100.0], "ema50_prev20": [102.0], "high20_prev": [108.0],
+            "high1_prev": [109.0], "high55_prev": [109.0], "low20_prev": [95.0],
+            "rs20": [0.01], "rs60": [0.04], "mom_12_1": [0.20],
+            "volume": [100.0], "volavg": [100.0], "rsi": [60.0],
+        }, index=dates)
+        market = pd.Series([True], index=dates)
+        rank = pd.Series([0.80], index=dates)
+        self.assertTrue(add_signals(frame, market, strategy="momentum_12_1",
+                                    relative_rank=rank).signal.iloc[0])
+        rank.iloc[0] = 0.60
+        self.assertFalse(add_signals(frame, market, strategy="momentum_12_1",
+                                     relative_rank=rank).signal.iloc[0])
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())

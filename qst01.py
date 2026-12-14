@@ -51,6 +51,7 @@ def indicators(frame):
         "ema200": c.ewm(span=200, adjust=False).mean(),
         "rsi": rsi, "atr": tr.rolling(14).mean(),
         "rs20": c / c.shift(20) - 1, "rs60": c / c.shift(60) - 1,
+        "mom_12_1": c.shift(21) / c.shift(252) - 1,
         "volavg": v.rolling(20).mean(),
         "high20_prev": h.shift(1).rolling(20).max(),
         "high1_prev": h.shift(1),
@@ -59,13 +60,12 @@ def indicators(frame):
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
-def add_signals(d, market_ok, min_score=70, strategy="breakout"):
+def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None):
     if not 0 <= min_score <= 100:
         raise ValueError("min_score must be between 0 and 100")
-    if strategy not in {"breakout", "pullback", "donchian"}:
-        raise ValueError("strategy must be breakout, pullback or donchian")
+    if strategy not in {"breakout", "pullback", "donchian", "momentum_12_1"}:
+        raise ValueError("unknown strategy mode")
     x = d.copy()
-    # Momentum continuation/breakout: all values are known at this session's close.
     x["trend"] = (x.close > x.ema20) & (x.ema20 > x.ema50) & (x.ema50 > x.ema200)
     x["ema_rising"] = x.ema50 > x.ema50_prev20
     x["breakout"] = x.close > x.high20_prev
@@ -73,13 +73,26 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout"):
     x["volume_confirm"] = x.volume > 1.20 * x.volavg
     x["rsi_ok"] = x.rsi.between(55, 75)
     x["pullback"] = x.rsi.between(40, 55) & (x.close > x.high1_prev) & (x.volume < x.volavg)
-    if strategy == "donchian":
+    x["donchian_breakout"] = False
+    if relative_rank is not None:
+        x["relative_rank"] = relative_rank.reindex(x.index, method="ffill")
+    else:
+        x["relative_rank"] = np.nan
+
+    if strategy == "momentum_12_1":
+        if relative_rank is None or "mom_12_1" not in x.columns:
+            raise ValueError("momentum_12_1 requires mom_12_1 and cross-sectional relative_rank")
+        x["score"] = ((x.close > x.ema200).astype(int) * 25 +
+                      (x.ema50 > x.ema200).astype(int) * 25 +
+                      x.ema_rising.astype(int) * 20 +
+                      (x.mom_12_1 > 0).astype(int) * 15 +
+                      (x.relative_rank >= 0.70).astype(int) * 15)
+        setup = ((x.close > x.ema200) & (x.ema50 > x.ema200) & x.ema_rising &
+                 (x.mom_12_1 > 0) & (x.relative_rank >= 0.70))
+    elif strategy == "donchian":
         if "high55_prev" not in x.columns:
             raise ValueError("donchian strategy requires high55_prev indicator data")
         x["donchian_breakout"] = x.close > x.high55_prev
-    else:
-        x["donchian_breakout"] = False
-    if strategy == "donchian":
         x["score"] = (x.ema_rising.astype(int) * 30 +
                       (x.ema50 > x.ema200).astype(int) * 30 +
                       x.donchian_breakout.astype(int) * 25 +
@@ -96,6 +109,7 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout"):
                       (x.volume < x.volavg).astype(int) * 10 +
                       x.rsi.between(40, 55).astype(int) * 10)
         setup = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum & x.pullback
+
     x["market_ok"] = market_ok.reindex(x.index, method="ffill").fillna(False).astype(bool)
     x["setup"] = setup
     x["signal"] = x.setup & x.market_ok
@@ -295,6 +309,44 @@ def main():
             "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
             "positions_open_at_end": do
         })
+    # Cross-sectional 12-1 momentum: rank trailing 12-month return excluding
+    # the most recent month; buy top 30% in a positive long-term trend.
+    momentum_frame = pd.DataFrame({t: d["mom_12_1"] for t, d in data.items()})
+    momentum_rank = momentum_frame.rank(axis=1, pct=True)
+    for regime_name, regime_series in (("SMA200", market_series),
+                                       ("no_market_filter", pd.Series(True, index=market_series.index))):
+        ms = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+                             relative_rank=momentum_rank[t]) for t, d in data.items()}
+        mt, me, _, mo = engine.simulate(ms, currencies, fx, stop_atr=3.0,
+            target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
+        if len(me):
+            me = me.iloc[252:]
+        for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or me.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = me.loc[(me.index.date >= pd.Timestamp(start).date()) & (me.index.date <= pd.Timestamp(end).date())]
+            tp = mt[mt.exit_date.between(start, end)] if len(mt) else mt
+            gross = float(tp.gross_pnl_sek.sum()) if len(tp) else 0.0
+            costs = float(tp.total_cost_sek.sum()) if len(tp) else 0.0
+            net = float(tp.pnl_sek.sum()) if len(tp) else 0.0
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            experiment_rows.append({
+                "entry_style": "momentum_12_1", "market_filter": regime_name,
+                "ema20_exit": False, "target_r": None, "stop_atr": 3.0,
+                "max_hold": 60, "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "gross_pnl_sek": round(gross, 2), "costs_sek": round(costs, 2),
+                "net_pnl_sek": round(net, 2), "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": mo
+            })
+    experiments = pd.DataFrame(experiment_rows)
+    experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     experiments = pd.DataFrame(experiment_rows)
