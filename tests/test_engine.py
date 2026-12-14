@@ -183,6 +183,17 @@ class EngineTests(unittest.TestCase):
             relative_rank=rank, rank_threshold=0.70).signal.iloc[0])
         self.assertFalse(add_signals(frame, market, strategy="momentum_12_1",
             relative_rank=rank, rank_threshold=0.80).signal.iloc[0])
+    def test_indicators_include_100_session_prior_low(self):
+        from qst01 import indicators
+        idx = pd.bdate_range("2020-01-01", periods=130)
+        frame = pd.DataFrame({
+            "Open": range(100, 230), "High": range(101, 231),
+            "Low": range(99, 229), "Close": range(100, 230),
+            "Volume": [1000] * 130
+        }, index=idx)
+        result = indicators(frame)
+        self.assertIn("low100_prev", result.columns)
+        self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
     def test_filter_currency_data_excludes_foreign_listings(self):
         data = {"VOLV-B.ST": "swedish", "NOVO-B.CO": "danish", "SAP.DE": "german"}
         currencies = {"VOLV-B.ST": "SEK", "NOVO-B.CO": "DKK", "SAP.DE": "EUR"}
