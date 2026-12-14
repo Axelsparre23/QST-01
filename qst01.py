@@ -731,6 +731,42 @@ def main():
     rank70_cost_stress = pd.DataFrame(rank70_cost_rows)
     rank70_cost_stress.to_csv(OUT / "sweden_rank70_omxspi_cost_stress.csv", index=False)
 
+    # Position-risk sensitivity for the short-horizon pullback candidate.
+    # Keeps the live default at 0.5%; higher budgets are research-only.
+    risk_sensitivity_rows = []
+    risk_spec = short_swing_specs[0]
+    risk_regime = pullback_regimes[risk_spec["filter"]]
+    risk_signals = {t: add_signals(d, risk_regime, min_score=70, strategy="pullback")
+                    for t, d in swe_data.items()}
+    for risk_fraction in (0.005, 0.0075, 0.01, 0.0125, 0.015):
+        rt, re, _, ro = engine.simulate(risk_signals, swe_currencies, fx,
+            stop_atr=risk_spec["stop"], target_r=risk_spec["target"],
+            max_hold=risk_spec["hold"], ema20_exit=risk_spec["ema"],
+            donchian_exit=True, donchian_exit_lookback=risk_spec["exit"],
+            cost_multiplier=1.5, risk_fraction=risk_fraction)
+        if len(re):
+            re = re.iloc[COMMON_WARMUP_SESSIONS:]
+        for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or re.empty:
+                continue
+            start_date, end_date = base.iloc[0].start, base.iloc[0].end
+            ep = re.loc[(re.index.date >= pd.Timestamp(start_date).date()) &
+                        (re.index.date <= pd.Timestamp(end_date).date())]
+            tp = rt[rt.exit_date.between(start_date, end_date)] if len(rt) else rt
+            risk_sensitivity_rows.append({
+                "risk_fraction_pct": round(risk_fraction*100, 2), "period": period,
+                "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
+                "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                "profit_factor": (round(float(tp.loc[tp.pnl_sek>0,"pnl_sek"].sum()) /
+                    -float(tp.loc[tp.pnl_sek<0,"pnl_sek"].sum()), 2)
+                    if len(tp) and (tp.pnl_sek<0).any() else None),
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": ro
+            })
+    pd.DataFrame(risk_sensitivity_rows).to_csv(OUT / "sweden_short_swing_risk_sensitivity.csv", index=False)
     # Cost stress for two higher-consistency configurations from the 1.5x grid.
     # These are exploratory candidates; no parameter is promoted automatically.
     consistency_specs = [
@@ -1106,6 +1142,8 @@ def main():
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish short-horizon pullback risk-budget sensitivity — 0.5%–1.5% per trade",
+        "```", pd.DataFrame(risk_sensitivity_rows).to_string(index=False), "```",
         "", "### Swedish short-horizon pullback swing candidates — 1.0x–2.5x cost stress",
         "```", short_swing_cost_stress.to_string(index=False), "```",
         "", "### Swedish higher-consistency momentum candidates — 1.0x–2.5x cost stress",

@@ -36,15 +36,15 @@ def side_cost(notional_sek, currency, fx, cost_multiplier=1.0):
     return cost * cost_multiplier
 
 
-def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STOP_ATR, cost_multiplier=1.0):
+def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STOP_ATR, cost_multiplier=1.0, risk_fraction=RISK_FRACTION):
     """Whole shares such that stop loss plus both-side costs stays within the risk budget."""
-    if not all(math.isfinite(v) and v > 0 for v in (equity, price, atr, fx)):
+    if not all(math.isfinite(v) and v > 0 for v in (equity, price, atr, fx, risk_fraction)):
         return 0
     price_sek = price * fx
     notional_limit = min(equity * MAX_POSITION_FRACTION,
                          equity * MAX_EXPOSURE - exposure, cash)
     shares = int(max(notional_limit, 0) // price_sek)
-    budget = equity * RISK_FRACTION
+    budget = equity * risk_fraction
     while shares > 0:
         notional = shares * price_sek
         costs = 2 * side_cost(notional, currency, fx, cost_multiplier)
@@ -60,7 +60,7 @@ def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STO
 
 def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
              max_hold=MAX_HOLD, ema20_exit=True, donchian_exit=False, donchian_exit_lookback=20,
-             cost_multiplier=1.0):
+             cost_multiplier=1.0, risk_fraction=RISK_FRACTION):
     """Shared-cash simulation. Signals at close fill next available ticker session open.
 
     Intraday stops are conservatively assumed to execute before targets. EMA20 and
@@ -68,7 +68,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
     final available close and explicitly recorded as end_of_test trades.
     Defaults preserve the live strategy; optional parameters are for research.
     """
-    if stop_atr <= 0 or (target_r is not None and target_r <= 0) or max_hold < 2 or donchian_exit_lookback < 2 or cost_multiplier <= 0:
+    if stop_atr <= 0 or (target_r is not None and target_r <= 0) or max_hold < 2 or donchian_exit_lookback < 2 or cost_multiplier <= 0 or not 0 < risk_fraction <= 1:
         raise ValueError("stop_atr must be positive, target_r positive or None, and max_hold >= 2")
     # Build the shared calendar and per-date ticker lists once. The previous
     # implementation scanned every instrument for every global date in every
@@ -148,7 +148,8 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
             r = rate(t, date)
             exposure = sum(p["shares"] * p["mark"] for p in open_pos.values())
             shares = position_size(cash + exposure, cash, exposure, bar.open,
-                                   o["atr"], r, currencies[t], stop_atr=stop_atr, cost_multiplier=cost_multiplier)
+                                   o["atr"], r, currencies[t], stop_atr=stop_atr,
+                                   cost_multiplier=cost_multiplier, risk_fraction=risk_fraction)
             if shares == 0:
                 skipped["size"] += 1
                 continue
