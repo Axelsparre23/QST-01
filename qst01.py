@@ -250,8 +250,10 @@ def main():
     plans.sort(key=lambda p: (-p["score"], -p["rs60_pct"], p["ticker"]))
 
     trades, equity, skipped, still_open = engine.simulate(scored, currencies, fx)
+    # Common 252-session warm-up across all strategies.
+    COMMON_WARMUP_SESSIONS = 252
     if len(equity):
-        equity = equity.iloc[200:]   # indicator warm-up
+        equity = equity.iloc[COMMON_WARMUP_SESSIONS:]
     bench_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
     periods = engine.period_table(equity, trades, bench_sek)
 
@@ -266,7 +268,7 @@ def main():
                     variant, currencies, fx, stop_atr=2.0, target_r=target_r,
                     max_hold=15, ema20_exit=ema_exit)
                 if len(variant_equity):
-                    variant_equity = variant_equity.iloc[200:]
+                    variant_equity = variant_equity.iloc[COMMON_WARMUP_SESSIONS:]
                 for period in ("full", "train_60", "validation_20", "test_20"):
                     base = periods[periods.period == period]
                     if base.empty or variant_equity.empty:
@@ -300,7 +302,7 @@ def main():
     dt, de, _, do = engine.simulate(donchian_signals, currencies, fx,
         stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
     if len(de):
-        de = de.iloc[200:]
+        de = de.iloc[COMMON_WARMUP_SESSIONS:]
     for period in ("full", "train_60", "validation_20", "test_20"):
         base = periods[periods.period == period]
         if base.empty or de.empty:
@@ -339,7 +341,7 @@ def main():
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(me):
-              me = me.iloc[252:]
+              me = me.iloc[COMMON_WARMUP_SESSIONS:]
           for period in ("full", "train_60", "validation_20", "test_20"):
             base = periods[periods.period == period]
             if base.empty or me.empty:
@@ -395,7 +397,7 @@ def main():
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(se):
-              se = se.iloc[252:]
+              se = se.iloc[COMMON_WARMUP_SESSIONS:]
           for period in ("full", "train_60", "validation_20", "test_20"):
             base = periods[periods.period == period]
             if base.empty or se.empty:
@@ -437,7 +439,7 @@ def main():
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(ee):
-              ee = ee.iloc[252:]
+              ee = ee.iloc[COMMON_WARMUP_SESSIONS:]
           for period in ("full", "train_60", "validation_20", "test_20"):
             base = periods[periods.period == period]
             if base.empty or ee.empty:
@@ -464,8 +466,6 @@ def main():
             })
     expanded_experiments = pd.DataFrame(expanded_rows)
     expanded_experiments.to_csv(OUT / "expanded_universe_experiments.csv", index=False)
-    experiments = pd.DataFrame(experiment_rows)
-    experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     gross_trade_pnl = float(trades.gross_pnl_sek.sum()) if len(trades) else 0.0
