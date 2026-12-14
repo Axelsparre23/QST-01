@@ -34,7 +34,7 @@ def side_cost(notional_sek, currency, fx):
     return cost
 
 
-def position_size(equity, cash, exposure, price, atr, fx, currency):
+def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STOP_ATR):
     """Whole shares such that stop loss plus both-side costs stays within the risk budget."""
     if not all(math.isfinite(v) and v > 0 for v in (equity, price, atr, fx)):
         return 0
@@ -46,7 +46,7 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
     while shares > 0:
         notional = shares * price_sek
         costs = 2 * side_cost(notional, currency, fx)
-        stop_loss = shares * STOP_ATR * atr * fx
+        stop_loss = shares * stop_atr * atr * fx
         if costs > stop_loss:
             return 0
         if (stop_loss + costs <= budget
@@ -56,13 +56,17 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
     return shares
 
 
-def simulate(scored, currencies, fx):
+def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
+             max_hold=MAX_HOLD, ema20_exit=True):
     """Shared-cash simulation. Signals at close fill next available ticker session open.
 
     Intraday stops are conservatively assumed to execute before targets. EMA20 and
     time exits fill at the next open. Any remaining positions are liquidated at the
     final available close and explicitly recorded as end_of_test trades.
+    Defaults preserve the live strategy; optional parameters are for research.
     """
+    if stop_atr <= 0 or target_r <= 0 or max_hold < 2:
+        raise ValueError("stop_atr/target_r must be positive and max_hold >= 2")
     dates = sorted(set().union(*[d.index for d in scored.values()])) if scored else []
     rates = {c: s.reindex(s.index.union(dates)).ffill() for c, s in fx.items()}
     rows = {t: dict(zip(d.index, d.itertuples())) for t, d in scored.items()}
@@ -134,19 +138,19 @@ def simulate(scored, currencies, fx):
             r = rate(t, date)
             exposure = sum(p["shares"] * p["mark"] for p in open_pos.values())
             shares = position_size(cash + exposure, cash, exposure, bar.open,
-                                   o["atr"], r, currencies[t])
+                                   o["atr"], r, currencies[t], stop_atr=stop_atr)
             if shares == 0:
                 skipped["size"] += 1
                 continue
             notional = shares * bar.open * r
             entry_fee = side_cost(notional, currencies[t], r)
             cash -= notional + entry_fee
-            risk = STOP_ATR * o["atr"]
+            risk = stop_atr * o["atr"]
             open_pos[t] = {
                 "date": date, "entry": bar.open, "shares": shares,
                 "entry_notional_sek": notional, "entry_fee_sek": entry_fee,
                 "risk_sek": shares * risk * r + 2 * entry_fee,
-                "stop": bar.open - risk, "target": bar.open + TARGET_R * risk,
+                "stop": bar.open - risk, "target": bar.open + target_r * risk,
                 "held": 1, "exit_next": None, "mark": bar.open * r
             }
 
@@ -161,9 +165,9 @@ def simulate(scored, currencies, fx):
                     close_out(t, p["target"], date, "target")
                 else:
                     p["mark"] = bar.close * rate(t, date)
-                    if bar.close < bar.ema20:
+                    if ema20_exit and bar.close < bar.ema20:
                         p["exit_next"] = "ema20"
-                    elif p["held"] >= max(MAX_HOLD - 1, 1):
+                    elif p["held"] >= max(max_hold - 1, 1):
                         # Exit at next open, making total holding time MAX_HOLD sessions.
                         p["exit_next"] = "time"
             if (t not in open_pos and t not in closed_today

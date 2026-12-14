@@ -53,12 +53,15 @@ def indicators(frame):
         "rs20": c / c.shift(20) - 1, "rs60": c / c.shift(60) - 1,
         "volavg": v.rolling(20).mean(),
         "high20_prev": h.shift(1).rolling(20).max(),
+        "high1_prev": h.shift(1),
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
-def add_signals(d, market_ok, min_score=70):
+def add_signals(d, market_ok, min_score=70, strategy="breakout"):
     if not 0 <= min_score <= 100:
         raise ValueError("min_score must be between 0 and 100")
+    if strategy not in {"breakout", "pullback"}:
+        raise ValueError("strategy must be breakout or pullback")
     x = d.copy()
     # Momentum continuation/breakout: all values are known at this session's close.
     x["trend"] = (x.close > x.ema20) & (x.ema20 > x.ema50) & (x.ema50 > x.ema200)
@@ -67,16 +70,20 @@ def add_signals(d, market_ok, min_score=70):
     x["momentum"] = (x.rs20 > 0.02) & (x.rs60 > 0.05)
     x["volume_confirm"] = x.volume > 1.20 * x.volavg
     x["rsi_ok"] = x.rsi.between(55, 75)
-    x["score"] = (
-        x.trend.astype(int) * 25 +
-        x.ema_rising.astype(int) * 15 +
-        x.breakout.astype(int) * 20 +
-        x.momentum.astype(int) * 20 +
-        x.volume_confirm.astype(int) * 10 +
-        x.rsi_ok.astype(int) * 10
-    )
+    x["pullback"] = x.rsi.between(40, 55) & (x.close > x.high1_prev) & (x.volume < x.volavg)
+    if strategy == "breakout":
+        x["score"] = (x.trend.astype(int) * 25 + x.ema_rising.astype(int) * 15 +
+                      x.breakout.astype(int) * 20 + x.momentum.astype(int) * 20 +
+                      x.volume_confirm.astype(int) * 10 + x.rsi_ok.astype(int) * 10)
+        setup = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum
+    else:
+        x["score"] = (x.trend.astype(int) * 25 + x.ema_rising.astype(int) * 15 +
+                      x.pullback.astype(int) * 20 + x.momentum.astype(int) * 20 +
+                      (x.volume < x.volavg).astype(int) * 10 +
+                      x.rsi.between(40, 55).astype(int) * 10)
+        setup = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum & x.pullback
     x["market_ok"] = market_ok.reindex(x.index, method="ffill").fillna(False).astype(bool)
-    x["setup"] = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum
+    x["setup"] = setup
     x["signal"] = x.setup & x.market_ok
     return x
 
@@ -205,20 +212,46 @@ def main():
     bench_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
     periods = engine.period_table(equity, trades, bench_sek)
 
-    # Fixed, predeclared threshold sensitivity; report every variant, never auto-select.
-    sensitivity_rows = []
-    for threshold in (70, 80, 90, 100):
-        variant = {t: add_signals(d, market_series, min_score=threshold)
+    # Fixed, predeclared entry/exit experiment matrix. Nothing is auto-selected.
+    experiment_rows = []
+    for entry_style in ("breakout", "pullback"):
+        variant = {t: add_signals(d, market_series, min_score=70, strategy=entry_style)
                    for t, d in data.items()}
-        variant_trades, variant_equity, _, variant_open = engine.simulate(variant, currencies, fx)
-        if len(variant_equity):
-            variant_equity = variant_equity.iloc[200:]
-        variant_periods = engine.period_table(variant_equity, variant_trades, bench_sek)
-        for record in variant_periods.to_dict("records"):
-            sensitivity_rows.append({"score_threshold": threshold, **record,
-                                     "positions_open_at_end": variant_open})
-    sensitivity = pd.DataFrame(sensitivity_rows)
-    sensitivity.to_csv(OUT / "strategy_sensitivity.csv", index=False)
+        for ema_exit in (True, False):
+            for target_r in (1.5, 2.0, 2.5):
+                variant_trades, variant_equity, _, variant_open = engine.simulate(
+                    variant, currencies, fx, stop_atr=2.0, target_r=target_r,
+                    max_hold=15, ema20_exit=ema_exit)
+                if len(variant_equity):
+                    variant_equity = variant_equity.iloc[200:]
+                for period in ("full", "train_60", "validation_20", "test_20"):
+                    base = periods[periods.period == period]
+                    if base.empty or variant_equity.empty:
+                        continue
+                    start, end = base.iloc[0].start, base.iloc[0].end
+                    eperiod = variant_equity.loc[(variant_equity.index.date >= pd.Timestamp(start).date()) &
+                                                 (variant_equity.index.date <= pd.Timestamp(end).date())]
+                    tperiod = variant_trades[variant_trades.exit_date.between(start, end)] if len(variant_trades) else variant_trades
+                    gross = float(tperiod.gross_pnl_sek.sum()) if len(tperiod) else 0.0
+                    costs = float(tperiod.total_cost_sek.sum()) if len(tperiod) else 0.0
+                    net = float(tperiod.pnl_sek.sum()) if len(tperiod) else 0.0
+                    loss = -float(tperiod.loc[tperiod.pnl_sek < 0, "pnl_sek"].sum()) if len(tperiod) else 0.0
+                    wins = float(tperiod.loc[tperiod.pnl_sek > 0, "pnl_sek"].sum()) if len(tperiod) else 0.0
+                    experiment_rows.append({
+                        "entry_style": entry_style, "ema20_exit": ema_exit,
+                        "target_r": target_r, "stop_atr": 2.0, "max_hold": 15,
+                        "period": period, "closed_trades": len(tperiod),
+                        "equity_return_pct": round((eperiod.iloc[-1] / eperiod.iloc[0] - 1) * 100, 2) if len(eperiod)>1 else None,
+                        "gross_pnl_sek": round(gross, 2), "costs_sek": round(costs, 2),
+                        "net_pnl_sek": round(net, 2),
+                        "profit_factor": round(wins / loss, 2) if loss else None,
+                        "win_rate_pct": round(float((tperiod.pnl_sek > 0).mean()) * 100, 2) if len(tperiod) else None,
+                        "expectancy_sek": round(float(tperiod.pnl_sek.mean()), 2) if len(tperiod) else None,
+                        "max_drawdown_pct": engine.curve_stats(eperiod).get("max_drawdown_pct"),
+                        "positions_open_at_end": variant_open
+                    })
+    experiments = pd.DataFrame(experiment_rows)
+    experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     gross_trade_pnl = float(trades.gross_pnl_sek.sum()) if len(trades) else 0.0
     estimated_costs = float(trades.total_cost_sek.sum()) if len(trades) else 0.0
     net_trade_pnl = float(trades.pnl_sek.sum()) if len(trades) else 0.0
@@ -264,9 +297,9 @@ def main():
         f"- Estimated round-trip costs: {estimated_costs:.2f} SEK",
         f"- Net realized trade P&L: {net_trade_pnl:.2f} SEK",
         "- Cost model: Avanza Mini-style commission (0.25%, minimum one local currency unit), 0.25% automatic FX spread per side for non-SEK trades, plus assumed 0.10% slippage per side.",
-        "", "## Score-threshold sensitivity",
-        "Exploratory fixed-rule comparison at thresholds 70, 80, 90 and 100. All variants use identical dates, universe, sizing and costs; no threshold is auto-selected.",
-        "```", sensitivity.to_string(index=False), "```",
+        "", "## Entry/exit research experiments",
+        "Fixed matrix: breakout vs. pullback entry, EMA20 exit on/off, and 1.5R/2R/2.5R targets. These are exploratory diagnostics, not selected live settings.",
+        "```", experiments.to_string(index=False), "```",
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
