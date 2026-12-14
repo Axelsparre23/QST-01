@@ -200,6 +200,53 @@ def apply_earnings_rule(plan, dates, today):
         plan["decision"] = "WAIT (earnings due)"
     return plan
 
+def build_momentum_plan(ticker, meta, d, fx_rate, relative_rank,
+                        *, stop_atr=3.0, max_hold=180, exit_lookback=100,
+                        cost_multiplier=1.5):
+    """Build a paper-only entry plan for the promoted Swedish 12-1 momentum model."""
+    z = d.iloc[-1]
+    close, atr, currency = float(z.close), float(z.atr), meta["currency"]
+    max_entry = close + engine.MAX_ENTRY_GAP_ATR * atr
+    stop_distance = stop_atr * atr
+    shares = engine.position_size(
+        engine.CAPITAL, engine.CAPITAL, 0.0, max_entry, atr, fx_rate, currency,
+        stop_atr=stop_atr, cost_multiplier=cost_multiplier)
+    notional = shares * max_entry * fx_rate
+    round_trip_cost = (2 * engine.side_cost(notional, currency, fx_rate, cost_multiplier)
+                       if shares else 0.0)
+    planned_loss = shares * stop_distance * fx_rate + round_trip_cost if shares else 0.0
+    reasons = [
+        "close above EMA200", "EMA50 above EMA200", "EMA50 rising",
+        "positive 12-1 momentum", "top-decile Swedish relative strength",
+        "OMXSPI above SMA200"
+    ]
+    return {
+        "company": meta["name"], "ticker": ticker,
+        "exchange": EXCHANGES.get(ticker.rsplit(".", 1)[-1], "unknown"),
+        "currency": currency, "decision": "PAPER ENTRY IF CONDITIONS HOLD" if shares else "SKIP (cannot size within risk limits)",
+        "signal_date": d.index[-1].date().isoformat(),
+        "previous_close": round(close, 2), "score": int(z.score),
+        "relative_rank_pct": round(float(relative_rank) * 100, 2),
+        "momentum_12_1_pct": round(float(z.mom_12_1) * 100, 2),
+        "rs60_pct": round(float(z.rs60) * 100, 2), "reasons": "; ".join(reasons),
+        "entry_range_low": round(close - engine.MAX_GAP_DOWN_ATR * atr, 2),
+        "entry_range_high": round(max_entry, 2), "max_entry_price": round(max_entry, 2),
+        "stop_distance": round(stop_distance, 2),
+        "stop_if_filled_at_close": round(close - stop_distance, 2),
+        "target_if_filled_at_close": None, "risk_reward": "No fixed profit target",
+        "shares": shares, "position_sek_at_max_entry": round(notional),
+        "planned_max_loss_sek": round(planned_loss, 2),
+        "support_ema20": round(float(z.ema20), 2),
+        "support_low20": round(float(d.low.tail(20).min()), 2),
+        "resistance_high252": round(float(d.high.tail(252).max()), 2),
+        "exit_rule": f"Exit next open after close below prior {exit_lookback}-session low; max hold {max_hold} sessions",
+        "invalid_if": (f"open above {max_entry:.2f} (do not chase) or below "
+                       f"{close - engine.MAX_GAP_DOWN_ATR * atr:.2f}; material negative news; "
+                       "or not filled in the next session"),
+        "upcoming_events": "NOT CHECKED: verify the earnings date before entry",
+    }
+
+
 def build_plan(ticker, meta, d, fx_rate):
     z = d.iloc[-1]
     close, atr, currency = float(z.close), float(z.atr), meta["currency"]
@@ -446,6 +493,8 @@ def main():
     # Sweden-only research universe avoids FX conversion charges and broadens
     # the investable local-stock cross-section without changing live plans.
     swe_universe = pd.read_csv(ROOT / "universe_swe_research.csv")
+    swe_meta = {r.ticker: {"name": r.name, "currency": r.currency}
+                for r in swe_universe.itertuples(index=False)}
     if set(swe_universe.currency) != {"SEK"}:
         raise ValueError("Sweden-only research universe must contain SEK listings only")
     # Include only Swedish listings from the live universe; carrying over the
@@ -1254,6 +1303,70 @@ def main():
     wf_folds.to_csv(OUT / "walk_forward_folds.csv", index=False)
     wf_summary.to_csv(OUT / "walk_forward_summary.csv", index=False)
 
+    # Promoted default paper scanner: Swedish top-decile 12-1 momentum.
+    # This is deliberately separate from the historical research grids above.
+    active_stop_atr, active_exit_lookback, active_max_hold = 3.0, 100, 180
+    active_cost_multiplier = 1.5
+    active_latest_date = max(frame.index[-1] for frame in swe_data.values())
+    active_market_stale = (
+        swe_market_index is None
+        or (today - swe_market_index.index[-1].date()).days > 4
+        or swe_market_index.index[-1] < active_latest_date
+    )
+    active_market_series = swe_market_series.copy()
+    if active_market_stale:
+        active_market_series[:] = False
+        warnings.append("OMXSPI data stale or unavailable; Swedish momentum paper signals disabled")
+    active_scored = {
+        ticker: add_signals(frame, active_market_series, strategy="momentum_12_1",
+            relative_rank=swe_rank[ticker], rank_threshold=0.90)
+        for ticker, frame in swe_data.items()
+    }
+    active_rows, active_plans = [], []
+    for ticker, frame in active_scored.items():
+        z = frame.iloc[-1]
+        stale = frame.index[-1] < active_latest_date or (today - frame.index[-1].date()).days > 4
+        actionable = bool(z.signal) and not stale and not active_market_stale and z.atr > 0
+        active_rows.append({
+            "ticker": ticker, "date": frame.index[-1].date().isoformat(),
+            "close": round(float(z.close), 3), "score": int(z.score),
+            "momentum_12_1_pct": round(float(z.mom_12_1) * 100, 2),
+            "relative_rank_pct": round(float(z.relative_rank) * 100, 2),
+            "above_ema200": bool(z.close > z.ema200),
+            "ema50_above_ema200": bool(z.ema50 > z.ema200),
+            "ema50_rising": bool(z.ema_rising),
+            "market_filter": bool(z.market_ok), "setup": bool(z.setup),
+            "signal": actionable,
+        })
+        if actionable:
+            currency = swe_currencies[ticker]
+            plan = build_momentum_plan(
+                ticker, swe_meta.get(ticker, {"name": ticker, "currency": currency}),
+                frame, 1.0, float(z.relative_rank),
+                stop_atr=active_stop_atr, max_hold=active_max_hold,
+                exit_lookback=active_exit_lookback,
+                cost_multiplier=active_cost_multiplier)
+            active_plans.append(apply_earnings_rule(
+                plan, fetch_earnings_dates(ticker), today))
+    active_plans.sort(key=lambda p: (-p["score"], -p["relative_rank_pct"], p["ticker"]))
+    active_trades, active_equity, active_skipped, active_open = simulate_research(
+        active_scored, swe_currencies, fx, stop_atr=active_stop_atr,
+        target_r=None, max_hold=active_max_hold, ema20_exit=False,
+        donchian_exit=True, donchian_exit_lookback=active_exit_lookback,
+        cost_multiplier=active_cost_multiplier)
+    if len(active_equity):
+        active_equity = active_equity.iloc[COMMON_WARMUP_SESSIONS:]
+    active_periods = engine.period_table(
+        active_equity, active_trades,
+        swe_benchmark.Close if swe_benchmark is not None else None)
+    # From this point onward, the standard report files represent the active
+    # paper strategy rather than the retired breakout scanner.
+    rows, plans = active_rows, active_plans
+    trades, equity, skipped, still_open, periods = (
+        active_trades, active_equity, active_skipped, active_open, active_periods)
+    latest_date = active_latest_date
+    market_ok = (not active_market_stale and bool(active_market_series.iloc[-1]))
+
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     gross_trade_pnl = float(trades.gross_pnl_sek.sum()) if len(trades) else 0.0
@@ -1274,7 +1387,7 @@ def main():
     lines = ["# QST-01 — next-session momentum report", "",
         "Generated: " + pd.Timestamp.now(tz="Europe/Stockholm").isoformat(),
         f"Data through: {latest_date.date()}",
-        "Market regime (STOXX 50 above SMA200): " + ("favourable" if market_ok else "unfavourable"),
+        "Swedish market regime (OMXSPI above SMA200): " + ("favourable" if market_ok else "unfavourable"),
         "", "## Next-session trade plans"]
     if not plans:
         lines.append("**WAIT.** No actionable momentum signals.")
@@ -1283,7 +1396,7 @@ def main():
             f"**{p['decision']}** | score {p['score']} | {p['reasons']}",
             f"- Previous close {p['previous_close']}; enter {p['entry_range_low']} to {p['entry_range_high']}. "
             f"**Open above {p['max_entry_price']}: SKIP, do not chase.**",
-            f"- Stop = fill - {p['stop_distance']}; target = fill + {engine.TARGET_R * p['stop_distance']:.2f} ({p['risk_reward']}).",
+            f"- Initial stop = fill - {p['stop_distance']}; {p['exit_rule']}; no fixed profit target.",
             f"- Size: {p['shares']} shares, about {p['position_sek_at_max_entry']} SEK; planned max loss "
             f"{p['planned_max_loss_sek']} SEK (a gap through the stop can lose more).",
             f"- Support: EMA20 {p['support_ema20']}, 20-day low {p['support_low20']}. 52-week high {p['resistance_high252']}.",
@@ -1302,11 +1415,11 @@ def main():
         f"- Net realized trade P&L: {net_trade_pnl:.2f} SEK",
         "- Cost model: Avanza Mini-style commission (0.25%, minimum one local currency unit), 0.25% automatic FX spread per side for non-SEK trades, plus assumed 0.10% slippage per side.",
         "", "## Entry/exit research experiments",
-        "Fixed matrix: breakout vs. pullback entry, EMA20 exit on/off, and 1.5R/2R/2.5R targets. These are exploratory diagnostics, not selected live settings.",
+        "Breakout, pullback and alternative momentum experiments remain research-only diagnostics. The active paper scanner uses the Swedish top-decile 12-1 momentum specification above.",
         "```", experiments.to_string(index=False), "```",
-        "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
+        "The active Swedish paper strategy is compared with OMXSGI gross total return where available; this reinvests dividends. All results remain historical simulations, not live performance.",
         "", "## Expanded-universe research",
-        f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. Neither changes live plans.",
+        f"European research universe: {len(research_data)} instruments; Swedish universe: {len(swe_data)} instruments. The Swedish top-decile momentum model is the active paper scanner; no broker orders are sent.",
         "", f"### Sweden-only research — all chronological periods ({swe_benchmark_label})",
         "```", swe_experiments.to_string(index=False), "```",
         "", "### European research — all chronological periods",

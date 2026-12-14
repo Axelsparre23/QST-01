@@ -1,6 +1,6 @@
 # QST-01
 
-European-equity quantitative momentum swing-trading research and paper simulation. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
+Swedish-equity cross-sectional momentum research and paper simulation. The default paper scanner uses a top-decile 12–1 momentum model; it does not submit broker orders. GitHub Actions runs on weekdays at 18:00 Europe/Stockholm and uploads reports as a 30-day artifact.
 
 ## Run locally
 ```bash
@@ -32,12 +32,17 @@ python news.py
 - `output/sweden_candidate_cost_stress.csv` and `output/sweden_longhold_cost_stress.csv`: earlier candidate and longer-hold cost tests
 - `output/walk_forward_folds.csv` and `output/walk_forward_summary.csv`: rolling 3-year training / 1-year out-of-sample tests, with 1.5x and 2.0x cost assumptions
 
-## Strategy outline
-- Universe: `universe.csv` (large caps). Regime: STOXX 50 above its 200-day SMA.
-- Score: EMA trend 25, rising EMA50 15, 20-day breakout 20, 20/60-day momentum 20, volume 10, RSI 10.
-- Signal: score >= 70 plus trend, rising EMA50, momentum and regime.
-- Entry at next open; skip if >0.5 ATR above the close or >1 ATR below it. No position if fees would exceed the stop risk.
-- Stop 2 ATR, target 2R. EMA20 exit or 15-session time exit fills at the following open.
+## Active paper strategy
+- Universe: `universe_swe_research.csv`, Swedish SEK-listed equities.
+- Cross-sectional momentum: 12-month return excluding the most recent month; select the top 10% of the current universe.
+- Trend filters: close above EMA200, EMA50 above EMA200 and rising EMA50; require OMXSPI above its 200-day SMA.
+- Entry: next available session open; skip if more than 0.5 ATR above or 1 ATR below the signal close.
+- Initial stop: 3 ATR. Exit at the next open after a close below the prior 100-session low, or after 180 sessions. No fixed profit target.
+- Risk controls remain 0.5% equity risk per trade, maximum five positions, 20% per position and 80% total exposure.
+- Paper simulation uses 1.5x the estimated transaction-cost model. Signals and reports are research only; no broker orders are sent.
+
+## Research references
+The former breakout scanner and short-horizon swing variants remain in the historical experiment outputs for comparison. The selected momentum configuration is exploratory, was chosen after repeated inspection of the historical sample, and has not demonstrated benchmark outperformance. Future paper trading is required.
 
 ## Architecture
 `qst01.py` data, signals, plans, report; `engine.py` sizing, portfolio simulation, metrics;
@@ -46,4 +51,4 @@ python news.py
 ## Assumptions and limitations
 Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission and local-currency minimums use Avanza Mini-style rates (0.25%, minimum one local currency unit); automatic FX spread is modelled at 0.25% per side. Slippage remains a conservative 0.10% per side assumption. Verify your actual courtage class and each market's current fee schedule before relying on the model. Data: Yahoo Finance and Google News RSS. Survivorship bias,
 earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, walk-forward selection is research-only, price-only benchmark.
-All cross-sectional, Swedish, European, short-horizon and walk-forward variants are research-only and do not alter the live scanner. Walk-forward selection requires at least 15 training trades, PF above 1.05, positive training return and drawdown no worse than 15%; otherwise it stays in cash. Historical folds remain exploratory because the universe and research design have been inspected; future paper trading is still required. The historical test slice has been inspected repeatedly and is no longer a pristine holdout; use future paper-trading observations for untouched validation. Research software: no live orders, not investment advice.
+The default scanner is a paper-only Swedish cross-sectional momentum model; it never submits broker orders. Cross-sectional and walk-forward historical results remain exploratory. Walk-forward selection requires at least 15 training trades, PF above 1.05, positive training return and drawdown no worse than 15%; otherwise it stays in cash. Historical folds remain exploratory because the universe and research design have been inspected; future paper trading is still required. The historical test slice has been inspected repeatedly and is no longer a pristine holdout; use future paper-trading observations for untouched validation. Research software: no live orders, not investment advice.
