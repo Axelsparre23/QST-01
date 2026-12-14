@@ -397,7 +397,7 @@ def main():
               target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(se):
-              se = se.iloc[252:]
+              se = se.iloc[COMMON_WARMUP_SESSIONS:]
           for period in ("full", "train_60", "validation_20", "test_20"):
             base = periods[periods.period == period]
             if base.empty or se.empty:
