@@ -57,10 +57,11 @@ def indicators(frame):
         "high1_prev": h.shift(1),
         "high55_prev": h.shift(1).rolling(55).max(),
         "low20_prev": l.shift(1).rolling(20).min(),
+        "low50_prev": l.shift(1).rolling(50).min(),
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
-def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None):
+def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=None, rank_threshold=0.70):
     if not 0 <= min_score <= 100:
         raise ValueError("min_score must be between 0 and 100")
     if strategy not in {"breakout", "pullback", "donchian", "momentum_12_1"}:
@@ -86,9 +87,9 @@ def add_signals(d, market_ok, min_score=70, strategy="breakout", relative_rank=N
                       (x.ema50 > x.ema200).astype(int) * 25 +
                       x.ema_rising.astype(int) * 20 +
                       (x.mom_12_1 > 0).astype(int) * 15 +
-                      (x.relative_rank >= 0.70).astype(int) * 15)
+                      (x.relative_rank >= rank_threshold).astype(int) * 15)
         setup = ((x.close > x.ema200) & (x.ema50 > x.ema200) & x.ema_rising &
-                 (x.mom_12_1 > 0) & (x.relative_rank >= 0.70))
+                 (x.mom_12_1 > 0) & (x.relative_rank >= rank_threshold))
     elif strategy == "donchian":
         if "high55_prev" not in x.columns:
             raise ValueError("donchian strategy requires high55_prev indicator data")
@@ -313,15 +314,19 @@ def main():
     # the most recent month; buy top 30% in a positive long-term trend.
     momentum_frame = pd.DataFrame({t: d["mom_12_1"] for t, d in data.items()})
     momentum_rank = momentum_frame.rank(axis=1, pct=True)
-    for regime_name, regime_series in (("SMA200", market_series),
-                                       ("no_market_filter", pd.Series(True, index=market_series.index))):
+    for rank_cutoff in (0.70, 0.80, 0.90):
+      for regime_name, regime_series in (("SMA200", market_series),
+                                         ("no_market_filter", pd.Series(True, index=market_series.index))):
         ms = {t: add_signals(d, regime_series, strategy="momentum_12_1",
-                             relative_rank=momentum_rank[t]) for t, d in data.items()}
-        mt, me, _, mo = engine.simulate(ms, currencies, fx, stop_atr=3.0,
-            target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
-        if len(me):
-            me = me.iloc[252:]
-        for period in ("full", "train_60", "validation_20", "test_20"):
+                             relative_rank=momentum_rank[t], rank_threshold=rank_cutoff)
+              for t, d in data.items()}
+        for exit_lookback in (20, 50):
+          mt, me, _, mo = engine.simulate(ms, currencies, fx, stop_atr=3.0,
+              target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
+              donchian_exit_lookback=exit_lookback)
+          if len(me):
+              me = me.iloc[252:]
+          for period in ("full", "train_60", "validation_20", "test_20"):
             base = periods[periods.period == period]
             if base.empty or me.empty:
                 continue
@@ -334,7 +339,8 @@ def main():
             loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
             wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
             experiment_rows.append({
-                "entry_style": "momentum_12_1", "market_filter": regime_name,
+                "entry_style": "momentum_12_1", "rank_cutoff": rank_cutoff,
+                "market_filter": regime_name, "exit_lookback": exit_lookback,
                 "ema20_exit": False, "target_r": None, "stop_atr": 3.0,
                 "max_hold": 60, "period": period, "closed_trades": len(tp),
                 "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
