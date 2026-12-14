@@ -22,6 +22,7 @@ python news.py
 - `output/sweden_universe_experiments.csv`: Swedish cross-sectional momentum by rank, market regime and exit
 - `output/sweden_robustness_matrix.csv`: Swedish stop, exit, holding-period, regime and cost sensitivity
 - `output/sweden_robust_candidate_cost_stress.csv`: top-5% Swedish breadth candidate at 1.0x–2.5x costs
+- `output/sweden_rank70_omxspi_cost_stress.csv`: broader Swedish 12-1 momentum candidate, OMXSPI regime, 1.0x–2.5x costs
 - `output/sweden_swing_horizon_matrix.csv`: separate 15/30-session swing-horizon experiments
 - `output/sweden_pullback_ema_swing_matrix.csv`: 15-session pullback entries with EMA20 exits
 - `output/sweden_pullback_donchian_swing_matrix.csv`: 10/15-session pullback entries with Donchian exits
