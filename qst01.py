@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 import engine
+import walkforward
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "output"
@@ -1158,6 +1159,46 @@ def main():
             })
     expanded_experiments = pd.DataFrame(expanded_rows)
     expanded_experiments.to_csv(OUT / "expanded_universe_experiments.csv", index=False)
+    # Rolling walk-forward selection: choose only from the preceding three years,
+    # then evaluate the selected configuration on the next year. Research only.
+    wf_regimes = {
+        "OMXSPI_SMA200": swe_market_series,
+        "SWE_BREADTH_50": swe_breadth >= 0.50,
+        "NO_FILTER": pd.Series(True, index=market_series.index),
+    }
+    wf_configs = [
+        {"name": "rank70_omxspi_low20", "rank": 0.70, "regime": "OMXSPI_SMA200",
+         "stop_atr": 3.0, "exit_lookback": 20, "max_hold": 60},
+        {"name": "rank80_omxspi_low50", "rank": 0.80, "regime": "OMXSPI_SMA200",
+         "stop_atr": 3.0, "exit_lookback": 50, "max_hold": 60},
+        {"name": "rank90_omxspi_low100", "rank": 0.90, "regime": "OMXSPI_SMA200",
+         "stop_atr": 3.0, "exit_lookback": 100, "max_hold": 60},
+        {"name": "rank85_breadth_low100", "rank": 0.85, "regime": "SWE_BREADTH_50",
+         "stop_atr": 3.0, "exit_lookback": 100, "max_hold": 90},
+        {"name": "rank90_breadth_stop4_low100", "rank": 0.90, "regime": "SWE_BREADTH_50",
+         "stop_atr": 4.0, "exit_lookback": 100, "max_hold": 60},
+        {"name": "rank95_breadth_low100", "rank": 0.95, "regime": "SWE_BREADTH_50",
+         "stop_atr": 3.0, "exit_lookback": 100, "max_hold": 60},
+        {"name": "rank85_no_filter_low50", "rank": 0.85, "regime": "NO_FILTER",
+         "stop_atr": 3.0, "exit_lookback": 50, "max_hold": 60},
+    ]
+    wf_signal_sets = {}
+    for config in wf_configs:
+        wf_signal_sets[config["name"]] = {
+            ticker: add_signals(frame, wf_regimes[config["regime"]],
+                strategy="momentum_12_1", relative_rank=swe_rank[ticker],
+                rank_threshold=config["rank"])
+            for ticker, frame in swe_data.items()
+        }
+    wf_folds, wf_summary = walkforward.run_walk_forward(
+        wf_signal_sets, wf_configs, swe_currencies, fx,
+        benchmark=swe_benchmark.Close if swe_benchmark is not None else None,
+        train_years=3, test_years=1, warmup=COMMON_WARMUP_SESSIONS,
+        selection_cost=1.5, test_costs=(1.5, 2.0), min_trades=15,
+    )
+    wf_folds.to_csv(OUT / "walk_forward_folds.csv", index=False)
+    wf_summary.to_csv(OUT / "walk_forward_summary.csv", index=False)
+
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     gross_trade_pnl = float(trades.gross_pnl_sek.sum()) if len(trades) else 0.0
