@@ -734,6 +734,7 @@ def main():
     # Cost stress for two higher-consistency configurations from the 1.5x grid.
     # These are exploratory candidates; no parameter is promoted automatically.
     consistency_specs = [
+        {"name": "rank85_stop3_hold90", "rank": 0.85, "stop": 3.0, "hold": 90},
         {"name": "rank90_stop3_hold90", "rank": 0.90, "stop": 3.0, "hold": 90},
         {"name": "rank85_stop4_hold90", "rank": 0.85, "stop": 4.0, "hold": 90},
     ]
