@@ -144,7 +144,6 @@ def run_walk_forward(signal_sets, configs, currencies, fx, benchmark=None,
                     test = {"trades": 0, "return_pct": 0.0, "max_drawdown_pct": 0.0,
                             "profit_factor": None, "net_pnl_sek": 0.0,
                             "equity_end": capital_by_cost[cost]}
-                    benchmark_return = None
                 else:
                     frames = _masked_frames(signal_sets[selected],
                                             fold["test_start"], fold["test_end"], warmup)
@@ -158,15 +157,18 @@ def run_walk_forward(signal_sets, configs, currencies, fx, benchmark=None,
                         cost_multiplier=cost,
                     )
                     test = _summary(trades, equity, fold["test_start"], fold["test_end"])
-                    benchmark_return = None
-                    if benchmark is not None:
-                        b = benchmark.reindex(
-                            benchmark.index.union(equity.index)).ffill()
-                        b = b.loc[(b.index >= fold["test_start"]) &
-                                  (b.index <= fold["test_end"])].dropna()
-                        if len(b) > 1:
-                            benchmark_return = (float(b.iloc[-1]) / float(b.iloc[0]) - 1) * 100
                     capital_by_cost[cost] = test["equity_end"]
+
+                # Benchmark every OOS fold, including years when the strategy
+                # correctly stays in cash, so the aggregate comparison is fair.
+                benchmark_return = None
+                if benchmark is not None:
+                    boundary = pd.DatetimeIndex([fold["test_start"], fold["test_end"]])
+                    b = benchmark.reindex(benchmark.index.union(boundary)).ffill()
+                    b = b.loc[(b.index >= fold["test_start"]) &
+                              (b.index <= fold["test_end"])].dropna()
+                    if len(b) > 1:
+                        benchmark_return = (float(b.iloc[-1]) / float(b.iloc[0]) - 1) * 100
                 chosen_train = next((r for r in train_summaries if r["name"] == selected), None)
                 fold_rows.append({
                     "fold": fold_no,
@@ -195,20 +197,25 @@ def run_walk_forward(signal_sets, configs, currencies, fx, benchmark=None,
     for cost, group in folds_frame.groupby("cost_multiplier"):
         ordered = group.sort_values("fold")
         total_return = (capital_by_cost[float(cost)] / base_capital - 1) * 100
+        benchmark_returns = ordered.test_benchmark_return_pct.dropna().astype(float).tolist()
+        benchmark_total = (math.prod(1 + value / 100 for value in benchmark_returns) - 1) * 100
+            if benchmark_returns else None
         pnl = float(ordered.test_net_pnl_sek.sum())
         valid_pf = ordered[ordered.test_profit_factor.notna()]
-        # Combined trade-level PF is reconstructed from per-fold PF and net P&L
-        # only for diagnostics; the fold table remains the authoritative detail.
         summaries.append({
             "cost_multiplier": float(cost),
             "oos_folds": int(len(ordered)),
             "selected_years": int((ordered.selected_candidate != "CASH").sum()),
             "oos_trades": int(ordered.test_trades.sum()),
             "compounded_oos_return_pct": round(total_return, 2),
+            "compounded_benchmark_return_pct": round(benchmark_total, 2) if benchmark_total is not None else None,
+            "excess_vs_benchmark_pct": round(total_return - benchmark_total, 2) if benchmark_total is not None else None,
             "net_pnl_sek": round(pnl, 2),
             "mean_test_profit_factor": round(float(valid_pf.test_profit_factor.mean()), 2)
                 if len(valid_pf) else None,
             "positive_test_folds": int((ordered.test_return_pct > 0).sum()),
+            "worst_test_drawdown_pct": round(float(ordered.test_max_drawdown_pct.min()), 2)
+                if len(ordered) else None,
             "ending_capital_sek": round(float(capital_by_cost[float(cost)]), 2),
         })
     return folds_frame, pd.DataFrame(summaries)
