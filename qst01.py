@@ -705,7 +705,7 @@ def main():
     if swe_benchmark is not None:
         pullback_regimes["OMXSPI_SMA200"] = swe_market_series
     pullback_regimes["NO_FILTER"] = pd.Series(True, index=market_series.index)
-    pullback_rows = []
+    pullback_ema_rows = []
     pullback_signals_by_regime = {
         regime_name: {t: add_signals(d, regime_series, min_score=70,
             strategy="pullback") for t, d in swe_data.items()}
@@ -734,7 +734,7 @@ def main():
                 benchmark_curve = swe_benchmark.Close.reindex(
                     swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
                 benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
-            pullback_rows.append({
+            pullback_ema_rows.append({
                 "market_filter": regime_name, "target_r": target_r,
                 "ema20_exit": ema_exit, "stop_atr": 2.0, "max_hold": 15,
                 "cost_multiplier": 1.5, "period": period, "closed_trades": len(tp),
@@ -750,8 +750,8 @@ def main():
                 "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
                 "positions_open_at_end": po
             })
-    pullback_experiments = pd.DataFrame(pullback_rows)
-    pullback_experiments.to_csv(OUT / "sweden_pullback_swing_matrix.csv", index=False)
+    pullback_ema_experiments = pd.DataFrame(pullback_ema_rows)
+    pullback_ema_experiments.to_csv(OUT / "sweden_pullback_ema_swing_matrix.csv", index=False)
 
     # Original pullback swing setup: trend + rising EMA50 + positive 20/60 momentum,
     # RSI 40-55, low volume and close above the previous session high.
@@ -761,7 +761,7 @@ def main():
     }
     if swe_benchmark is not None:
         pullback_regimes["OMXSPI_SMA200"] = swe_market_series
-    pullback_rows = []
+    pullback_donchian_rows = []
     for regime_name, regime_series in pullback_regimes.items():
         pullback_signals = {t: add_signals(d, regime_series, min_score=70, strategy="pullback")
                             for t, d in swe_data.items()}
@@ -790,7 +790,7 @@ def main():
                         benchmark_curve = swe_benchmark.Close.reindex(
                             swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
                         benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
-                    pullback_rows.append({
+                    pullback_donchian_rows.append({
                         "market_filter": regime_name, "stop_atr": stop_atr,
                         "exit_lookback": exit_lookback, "max_hold": max_hold,
                         "target_r": target_r, "cost_multiplier": 1.5,
@@ -804,7 +804,8 @@ def main():
                         "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
                         "positions_open_at_end": po
                     })
-    pd.DataFrame(pullback_rows).to_csv(OUT / "sweden_pullback_swing_matrix.csv", index=False)
+    pullback_donchian_experiments = pd.DataFrame(pullback_donchian_rows)
+    pullback_donchian_experiments.to_csv(OUT / "sweden_pullback_donchian_swing_matrix.csv", index=False)
 
     # Isolate the original pullback strategy exits from the Donchian swing grid:
     # fixed 15-session cap, EMA20 exit on/off, and 1.5R/2R/no fixed target.
@@ -961,8 +962,10 @@ def main():
         "```", swing_experiments.to_string(index=False), "```",
         "", "### Swedish pullback EMA20 / fixed-target exit grid — 1.5x costs",
         "```", pullback_ema_experiments.to_string(index=False), "```",
-        "", "### Swedish pullback swing grid — 1.5x costs, all periods",
-        "```", pullback_experiments.to_string(index=False), "```",
+        "", "### Swedish pullback EMA20 swing grid — 1.5x costs, all periods",
+        "```", pullback_ema_experiments.to_string(index=False), "```",
+        "", "### Swedish pullback Donchian swing grid — 1.5x costs, all periods",
+        "```", pullback_donchian_experiments.to_string(index=False), "```"
         "", "OMXSPI benchmark returns are price-only and exclude dividends; strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
