@@ -16,6 +16,7 @@ python news.py
 - `output/news.csv`: recent RSS headlines, heuristic sentiment, event flags and source links
 - `output/trades.csv`: historical simulated closed trades
 - `output/metrics.csv`: summary metrics
+- `output/strategy_sensitivity.csv`: fixed score-threshold sensitivity across train/validation/test periods
 
 ## Strategy outline
 - Universe: `universe.csv` (large caps). Regime: STOXX 50 above its 200-day SMA.
