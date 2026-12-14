@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule
+from qst01 import apply_earnings_rule, add_signals
 
 
 class EngineTests(unittest.TestCase):
@@ -87,6 +87,19 @@ class EngineTests(unittest.TestCase):
         self.assertTrue((result.loc[result.period != "full", "status"] ==
                          "NO_CLOSED_TRADES_UNVALIDATED").all())
 
+    def test_signal_score_threshold_is_configurable(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [100.0], "ema20": [99.0], "ema50": [98.0],
+            "ema200": [97.0], "ema50_prev20": [96.0],
+            "high20_prev": [101.0], "rs20": [0.03], "rs60": [0.06],
+            "volume": [130.0], "volavg": [100.0], "rsi": [60.0],
+        }, index=dates)
+        market = pd.Series([True], index=dates)
+        self.assertTrue(add_signals(frame, market, min_score=80).signal.iloc[0])
+        self.assertFalse(add_signals(frame, market, min_score=90).signal.iloc[0])
+        with self.assertRaises(ValueError):
+            add_signals(frame, market, min_score=101)
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())
