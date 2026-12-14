@@ -12,6 +12,21 @@ OUT.mkdir(exist_ok=True)
 EXCHANGES = {"ST": "Nasdaq Stockholm", "CO": "Nasdaq Copenhagen", "DE": "Xetra",
              "AS": "Euronext Amsterdam", "PA": "Euronext Paris", "SW": "SIX Swiss"}
 
+def build_signal_table(rows):
+    """Build the active momentum signal table, including the empty-universe case."""
+    columns = [
+        "ticker", "date", "close", "score", "momentum_12_1_pct",
+        "relative_rank_pct", "above_ema200", "ema50_above_ema200",
+        "ema50_rising", "market_filter", "setup", "signal",
+    ]
+    table = pd.DataFrame(rows, columns=columns)
+    return table.sort_values(
+        ["signal", "score", "relative_rank_pct"],
+        ascending=False,
+        kind="stable",
+    ).reset_index(drop=True)
+
+
 def drop_unfinished(frame, now=None):
     """Remove today's bar before 18:00 Stockholm, when it may still be incomplete."""
     now = now or pd.Timestamp.now(tz="Europe/Stockholm")
@@ -1373,7 +1388,7 @@ def main():
     estimated_costs = float(trades.total_cost_sek.sum()) if len(trades) else 0.0
     net_trade_pnl = float(trades.pnl_sek.sum()) if len(trades) else 0.0
 
-    sig = pd.DataFrame(rows).sort_values(["signal", "score", "rs60_pct"], ascending=False)
+    sig = build_signal_table(rows)
     sig.to_csv(OUT / "signals.csv", index=False)
     pd.DataFrame(plans, columns=None if plans else ["ticker", "decision"]).to_csv(
         OUT / "next_session_plan.csv", index=False)
