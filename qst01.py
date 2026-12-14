@@ -36,6 +36,15 @@ def download_history(symbol):
             time.sleep(2 * (attempt + 1))
     return None
 
+def filter_currency_data(data, currencies, currency):
+    """Return only instruments denominated in the requested local currency."""
+    missing = set(data) - set(currencies)
+    if missing:
+        raise KeyError(f"Missing currency metadata for: {sorted(missing)}")
+    return {ticker: frame for ticker, frame in data.items()
+            if currencies[ticker] == currency}
+
+
 def indicators(frame):
     c, h, l, v = frame.Close, frame.High, frame.Low, frame.Volume
     delta = c.diff()
@@ -377,7 +386,7 @@ def main():
         raise ValueError("Sweden-only research universe must contain SEK listings only")
     # Include only Swedish listings from the live universe; carrying over the
     # full live universe here would mislabel DKK/EUR/CHF prices as SEK.
-    swe_data = {t: data[t] for t in data if currencies[t] == "SEK"}
+    swe_data = filter_currency_data(data, currencies, "SEK")
     for row in swe_universe.itertuples(index=False):
         if row.ticker in swe_data:
             continue
