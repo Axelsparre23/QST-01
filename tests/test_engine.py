@@ -106,6 +106,16 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(add_signals(frame, market, min_score=90).signal.iloc[0])
         with self.assertRaises(ValueError):
             add_signals(frame, market, min_score=101)
+    def test_donchian_exit_reason_records_configured_lookback(self):
+        dates = pd.date_range("2025-01-01", periods=5, freq="B")
+        frame = self.make_frame(dates, signal=[True, False, False, False, False],
+                                close=[100, 100, 90, 90, 90])
+        frame["low50_prev"] = [80, 80, 95, 95, 95]
+        trades, _, _, _ = engine.simulate({"AAA": frame}, {"AAA": "SEK"}, {},
+            stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
+            donchian_exit=True, donchian_exit_lookback=50)
+        self.assertEqual(trades.iloc[0].exit_reason, "donchian50")
+
     def test_simulator_can_disable_ema20_exit(self):
         dates = pd.bdate_range("2025-01-02", periods=6)
         frame = self.make_frame(dates, signal=[True, False, False, False, False, False],
