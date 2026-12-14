@@ -190,7 +190,7 @@ def main():
     benchmark = download_history("^STOXX50E")
     if benchmark is None:
         raise RuntimeError("STOXX 50 benchmark data unavailable; market regime cannot be evaluated.")
-    for currency in sorted(set(currencies.values()) | {"EUR"}):
+    for currency in sorted(set(currencies.values()) | {"EUR", "GBP"}):
         if currency != "SEK":
             rates = download_history(f"{currency}SEK=X")
             if rates is None:
@@ -203,6 +203,20 @@ def main():
         else:
             data[ticker] = indicators(frame)
 
+    # Expanded research universe is isolated from live scanner plans and signals.
+    research_universe = pd.read_csv(ROOT / "universe_research.csv")
+    research_meta = {r.ticker: {"name": r.name, "currency": r.currency}
+                     for r in research_universe.itertuples(index=False)}
+    research_data = dict(data)
+    for ticker in research_meta:
+        if ticker in research_data:
+            continue
+        frame = download_history(ticker)
+        if frame is None:
+            warnings.append(f"{ticker}: research universe data unavailable; excluded")
+        else:
+            research_data[ticker] = indicators(frame)
+    research_currencies = {t: research_meta[t]["currency"] for t in research_data}
     market_series = benchmark.Close > benchmark.Close.rolling(200).mean()
     latest_date = max([benchmark.index[-1]] + [d.index[-1] for d in data.values()])
     today = pd.Timestamp.now(tz="Europe/Stockholm").date()
@@ -353,6 +367,49 @@ def main():
             })
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
+
+    # Broad-universe cross-sectional momentum research (not used by live scanner).
+    expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
+    expanded_rank = expanded_momentum.rank(axis=1, pct=True)
+    expanded_rows = []
+    for rank_cutoff in (0.70, 0.80):
+      for regime_name, regime_series in (("SMA200", market_series),
+                                         ("no_market_filter", pd.Series(True, index=market_series.index))):
+        es = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+                             relative_rank=expanded_rank[t], rank_threshold=rank_cutoff)
+              for t, d in research_data.items()}
+        for exit_lookback in (20, 50):
+          et, ee, _, eo = engine.simulate(es, research_currencies, fx, stop_atr=3.0,
+              target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
+              donchian_exit_lookback=exit_lookback)
+          if len(ee):
+              ee = ee.iloc[252:]
+          for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or ee.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = ee.loc[(ee.index.date >= pd.Timestamp(start).date()) & (ee.index.date <= pd.Timestamp(end).date())]
+            tp = et[et.exit_date.between(start, end)] if len(et) else et
+            gross = float(tp.gross_pnl_sek.sum()) if len(tp) else 0.0
+            costs = float(tp.total_cost_sek.sum()) if len(tp) else 0.0
+            net = float(tp.pnl_sek.sum()) if len(tp) else 0.0
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            expanded_rows.append({
+                "universe_size": len(research_data), "rank_cutoff": rank_cutoff,
+                "market_filter": regime_name, "exit_lookback": exit_lookback,
+                "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "gross_pnl_sek": round(gross, 2), "costs_sek": round(costs, 2),
+                "net_pnl_sek": round(net, 2), "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": eo
+            })
+    expanded_experiments = pd.DataFrame(expanded_rows)
+    expanded_experiments.to_csv(OUT / "expanded_universe_experiments.csv", index=False)
     experiments = pd.DataFrame(experiment_rows)
     experiments.to_csv(OUT / "entry_exit_experiments.csv", index=False)
     experiments = pd.DataFrame(experiment_rows)
@@ -406,6 +463,8 @@ def main():
         "Fixed matrix: breakout vs. pullback entry, EMA20 exit on/off, and 1.5R/2R/2.5R targets. These are exploratory diagnostics, not selected live settings.",
         "```", experiments.to_string(index=False), "```",
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
+        "", "## Expanded-universe research",
+        f"Separate research universe: {len(research_data)} instruments available. Results in expanded_universe_experiments.csv; not used for live plans.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
         "- Today's large caps only: survivorship bias.",
