@@ -266,7 +266,7 @@ class EngineTests(unittest.TestCase):
         frame = pd.DataFrame({
             "Open": range(100, 330), "High": range(101, 331),
             "Low": range(99, 329), "Close": range(100, 330),
-            "Volume": [1000] * 130
+            "Volume": [1000] * 230
         }, index=idx)
         result = indicators(frame)
         self.assertIn("low10_prev", result.columns)
