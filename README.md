@@ -17,6 +17,13 @@ python news.py
 - `output/trades.csv`: historical simulated closed trades
 - `output/metrics.csv`: summary metrics
 - `output/strategy_sensitivity.csv`: fixed score-threshold sensitivity across train/validation/test periods
+- `output/entry_exit_experiments.csv`: fixed breakout/pullback and exit/target comparisons
+- `output/expanded_universe_experiments.csv`: 44-instrument European 12-1 momentum research
+- `output/sweden_universe_experiments.csv`: Swedish cross-sectional momentum by rank, market regime and exit
+- `output/sweden_robustness_matrix.csv`: Swedish stop, exit, holding-period, regime and cost sensitivity
+- `output/sweden_robust_candidate_cost_stress.csv`: top-5% Swedish breadth candidate at 1.0x–2.5x costs
+- `output/sweden_swing_horizon_matrix.csv`: separate 15/30-session swing-horizon experiments
+- `output/sweden_candidate_cost_stress.csv` and `output/sweden_longhold_cost_stress.csv`: earlier candidate and longer-hold cost tests
 
 ## Strategy outline
 - Universe: `universe.csv` (large caps). Regime: STOXX 50 above its 200-day SMA.
@@ -32,4 +39,4 @@ python news.py
 ## Assumptions and limitations
 Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission and local-currency minimums use Avanza Mini-style rates (0.25%, minimum one local currency unit); automatic FX spread is modelled at 0.25% per side. Slippage remains a conservative 0.10% per side assumption. Verify your actual courtage class and each market's current fee schedule before relying on the model. Data: Yahoo Finance and Google News RSS. Survivorship bias,
 earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, no walk-forward optimisation, price-only benchmark.
-Research software: no live orders, not investment advice.
+All cross-sectional, Swedish, European and short-horizon variants are research-only and do not alter the live scanner. The historical test slice has been inspected repeatedly and is no longer a pristine holdout; use future paper-trading observations for untouched validation. Research software: no live orders, not investment advice.
