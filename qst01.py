@@ -946,6 +946,63 @@ def main():
     pullback_donchian_experiments = pd.DataFrame(pullback_donchian_rows)
     pullback_donchian_experiments.to_csv(OUT / "sweden_pullback_donchian_swing_matrix.csv", index=False)
 
+    # Cost stress for short-horizon pullback swing variants that were positive
+    # in all chronological slices at 1.5x costs. Research only; not promoted.
+    short_swing_specs = [
+        {"name": "pullback_no_filter_3atr_low20_15d_2r", "filter": "NO_FILTER",
+         "stop": 3.0, "exit": 20, "hold": 15, "target": 2.0, "ema": False},
+        {"name": "pullback_breadth_3atr_low10_15d_2r", "filter": "SWE_BREADTH_50",
+         "stop": 3.0, "exit": 10, "hold": 15, "target": 2.0, "ema": False},
+        {"name": "pullback_no_filter_2atr_ema15_1p5r", "filter": "NO_FILTER",
+         "stop": 2.0, "exit": None, "hold": 15, "target": 1.5, "ema": False},
+    ]
+    short_swing_rows = []
+    for spec in short_swing_specs:
+        regime = pullback_regimes[spec["filter"]]
+        signals = {t: add_signals(d, regime, min_score=70, strategy="pullback")
+                   for t, d in swe_data.items()}
+        for cost_mult in (1.0, 1.5, 2.0, 2.5):
+            st, se, _, so = engine.simulate(signals, swe_currencies, fx,
+                stop_atr=spec["stop"], target_r=spec["target"], max_hold=spec["hold"],
+                ema20_exit=spec["ema"], donchian_exit=spec["exit"] is not None,
+                donchian_exit_lookback=spec["exit"] or 20, cost_multiplier=cost_mult)
+            if len(se):
+                se = se.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or se.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = se.loc[(se.index.date >= pd.Timestamp(start_date).date()) &
+                            (se.index.date <= pd.Timestamp(end_date).date())]
+                tp = st[st.exit_date.between(start_date, end_date)] if len(st) else st
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                benchmark_return = None
+                if swe_benchmark is not None and len(ep) > 1:
+                    benchmark_curve = swe_benchmark.Close.reindex(
+                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                strategy_return = (ep.iloc[-1]/ep.iloc[0]-1)*100 if len(ep)>1 else None
+                short_swing_rows.append({
+                    "candidate": spec["name"], "market_filter": spec["filter"],
+                    "stop_atr": spec["stop"], "exit_lookback": spec["exit"],
+                    "max_hold": spec["hold"], "target_r": spec["target"],
+                    "cost_multiplier": cost_mult, "period": period,
+                    "closed_trades": len(tp),
+                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
+                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                    "excess_return_pct": round(strategy_return-benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
+                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(profits/losses, 2) if losses else None,
+                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": so
+                })
+    short_swing_cost_stress = pd.DataFrame(short_swing_rows)
+    short_swing_cost_stress.to_csv(OUT / "sweden_short_swing_candidate_cost_stress.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
@@ -1049,6 +1106,8 @@ def main():
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Swedish short-horizon pullback swing candidates — 1.0x–2.5x cost stress",
+        "```", short_swing_cost_stress.to_string(index=False), "```",
         "", "### Swedish higher-consistency momentum candidates — 1.0x–2.5x cost stress",
         "```", consistency_stress.to_string(index=False), "```",
         "", "### Swedish rank-70% OMXSPI momentum candidate — cost stress across all periods",
