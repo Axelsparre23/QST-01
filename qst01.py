@@ -15,8 +15,8 @@ EXCHANGES = {"ST": "Nasdaq Stockholm", "CO": "Nasdaq Copenhagen", "DE": "Xetra",
 def build_signal_table(rows):
     """Build the active momentum signal table, including the empty-universe case."""
     columns = [
-        "ticker", "date", "close", "score", "momentum_12_1_pct",
-        "relative_rank_pct", "above_ema200", "ema50_above_ema200",
+        "ticker", "date", "close", "score", "rsi14", "rs20_pct", "rs60_pct", "momentum_12_1_pct",
+        "relative_rank_pct", "pullback_rsi_ok", "pullback_volume_ok", "above_ema200", "ema50_above_ema200",
         "ema50_rising", "market_filter", "setup", "signal",
     ]
     table = pd.DataFrame(rows, columns=columns)
@@ -283,7 +283,7 @@ def build_swing_plan(ticker, meta, d, fx_rate, *, stop_atr=3.0,
         "exchange": EXCHANGES.get(ticker.rsplit(".", 1)[-1], "unknown"), "currency": currency,
         "decision": "PAPER SWING ENTRY IF CONDITIONS HOLD" if shares else "SKIP (cannot size within risk limits)",
         "signal_date": d.index[-1].date().isoformat(), "previous_close": round(close, 2),
-        "score": int(z.score), "relative_rank_pct": round(float(z.relative_rank) * 100, 2),
+        "score": int(z.score),
         "entry_range_low": round(close - engine.MAX_GAP_DOWN_ATR * atr, 2),
         "entry_range_high": round(max_entry, 2), "max_entry_price": round(max_entry, 2),
         "stop_distance": round(stop_distance, 2),
@@ -1393,7 +1393,7 @@ def main():
                 exit_lookback=active_exit_lookback, max_hold=active_max_hold,
                 cost_multiplier=active_cost_multiplier)
             active_plans.append(apply_earnings_rule(plan, fetch_earnings_dates(ticker), today))
-    active_plans.sort(key=lambda p: (-p["score"], -p["relative_rank_pct"], p["ticker"]))
+    active_plans.sort(key=lambda p: (-p["score"], p["ticker"]))
     active_trades, active_equity, active_skipped, active_open = simulate_research(
         active_scored, swe_currencies, fx, stop_atr=active_stop_atr,
         target_r=active_target_r, max_hold=active_max_hold, ema20_exit=False,
