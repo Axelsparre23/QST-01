@@ -43,6 +43,17 @@ class WalkForwardTests(unittest.TestCase):
         for previous, current in zip(folds, folds[1:]):
             self.assertLess(previous["test_end"], current["test_start"])
 
+    def test_benchmark_return_includes_prior_close_for_cash_years(self):
+        dates = pd.to_datetime(["2024-12-09", "2024-12-10", "2024-12-11", "2024-12-12"])
+        benchmark = pd.Series([100.0, 105.0, 110.0, 121.0], index=dates)
+        result = walkforward._benchmark_return(benchmark, dates[2], dates[3])
+        self.assertAlmostEqual(result, 10.0, places=8)
+
+    def test_benchmark_return_requires_prior_close(self):
+        dates = pd.to_datetime(["2024-12-11", "2024-12-12"])
+        benchmark = pd.Series([110.0, 121.0], index=dates)
+        self.assertIsNone(walkforward._benchmark_return(benchmark, dates[0], dates[1]))
+
     def test_signal_mask_only_allows_signals_inside_window(self):
         dates = pd.bdate_range("2020-01-01", periods=300)
         frame = pd.DataFrame({"signal": True, "close": 100.0}, index=dates)
