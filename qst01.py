@@ -36,6 +36,19 @@ def download_history(symbol):
             time.sleep(2 * (attempt + 1))
     return None
 
+def calculate_breadth(data, min_coverage=0.70):
+    """Fraction of instruments above EMA200, requiring minimum valid coverage."""
+    if not 0 < min_coverage <= 1:
+        raise ValueError("min_coverage must be in (0, 1]")
+    if not data:
+        return pd.Series(dtype=float)
+    matrix = pd.concat(
+        {ticker: (frame.close > frame.ema200).astype(float)
+         for ticker, frame in data.items()}, axis=1)
+    required = int(np.ceil(len(data) * min_coverage))
+    return matrix.mean(axis=1).where(matrix.count(axis=1) >= required)
+
+
 def filter_currency_data(data, currencies, currency):
     """Return only instruments denominated in the requested local currency."""
     missing = set(data) - set(currencies)
@@ -528,12 +541,7 @@ def main():
 
     # Predeclared robustness grid. The current candidate is not promoted; this
     # checks alternative regime breadth, stop width, exit horizon and holding cap.
-    swe_breadth_matrix = pd.concat(
-        {t: (d.close > d.ema200).astype(float) for t, d in swe_data.items()}, axis=1)
-    min_breadth_coverage = int(np.ceil(len(swe_data) * 0.70))
-    swe_breadth_coverage = swe_breadth_matrix.count(axis=1)
-    swe_breadth = swe_breadth_matrix.mean(axis=1).where(
-        swe_breadth_coverage >= min_breadth_coverage)
+    swe_breadth = calculate_breadth(swe_data, min_coverage=0.70)
     regime_grid = {
         "STOXX_SMA200": market_series,
         "SWE_BREADTH_50": swe_breadth >= 0.50,
