@@ -27,7 +27,3 @@ python qst01.py
 This is research software, not an execution system or investment advice. Current constituents create survivorship bias. Daily bars cannot resolve intraday stop/target ordering; stop-first is assumed. FX, taxes, commissions, slippage and overlapping portfolio exposure are simplified or omitted. Yahoo Finance coverage and adjusted data can change. Backtest results are exploratory and do not demonstrate future profitability. Validate data, costs, parameters and a point-in-time universe before relying on results.
 
 No OpenAI API key is required; reports are deterministic and do not use a paid AI API.
-
-Validation trigger added temporarily.
-
-Validation guard fixed.
