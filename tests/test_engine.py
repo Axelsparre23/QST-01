@@ -20,14 +20,15 @@ class EngineTests(unittest.TestCase):
         }, index=dates)
 
     def test_side_cost_includes_minimum_commission_and_slippage(self):
-        self.assertAlmostEqual(engine.side_cost(1000, "SEK"), 11.0)
-        self.assertAlmostEqual(engine.side_cost(1000, "EUR"), 13.5)
+        self.assertAlmostEqual(engine.side_cost(1000, "SEK", 1.0), 3.5)
+        self.assertAlmostEqual(engine.side_cost(1000, "EUR", 11.5), 15.0)
+        self.assertAlmostEqual(engine.side_cost(1000, "DKK", 1.5), 6.0)
 
     def test_position_size_respects_risk_and_cash(self):
         shares = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK")
         self.assertGreater(shares, 0)
         notional = shares * 100
-        total_risk = shares * 2 + 2 * engine.side_cost(notional, "SEK")
+        total_risk = shares * 2 + 2 * engine.side_cost(notional, "SEK", 1.0)
         self.assertLessEqual(total_risk, 10000 * engine.RISK_FRACTION)
         self.assertLessEqual(notional + engine.side_cost(notional, "SEK"), 10000)
 
