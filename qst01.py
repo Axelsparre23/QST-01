@@ -43,7 +43,8 @@ def calculate_breadth(data, min_coverage=0.70):
     if not data:
         return pd.Series(dtype=float)
     matrix = pd.concat(
-        {ticker: (frame.close > frame.ema200).astype(float)
+        {ticker: (frame.close > frame.ema200).astype(float).where(
+            frame.close.notna() & frame.ema200.notna())
          for ticker, frame in data.items()}, axis=1)
     required = int(np.ceil(len(data) * min_coverage))
     return matrix.mean(axis=1).where(matrix.count(axis=1) >= required)
