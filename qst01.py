@@ -476,6 +476,57 @@ def main():
                 "positions_open_at_end": co
             })
     pd.DataFrame(candidate_rows).to_csv(OUT / "sweden_candidate_cost_stress.csv", index=False)
+
+    # Predeclared robustness grid. The current candidate is not promoted; this
+    # checks alternative regime breadth, stop width, exit horizon and holding cap.
+    swe_breadth = pd.concat({t: (d.close > d.ema200).astype(float)
+                             for t, d in swe_data.items()}, axis=1).mean(axis=1)
+    regime_grid = {
+        "STOXX_SMA200": market_series,
+        "SWE_BREADTH_50": swe_breadth >= 0.50,
+        "SWE_BREADTH_60": swe_breadth >= 0.60,
+        "NO_FILTER": pd.Series(True, index=market_series.index),
+    }
+    robustness_rows = []
+    for rank_cutoff in (0.85, 0.90, 0.95):
+      for stop_atr in (3.0, 4.0):
+       for exit_lookback in (50, 100):
+        for max_hold in (60, 90):
+         for regime_name, regime_series in regime_grid.items():
+          signals = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+                      relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
+                     for t, d in swe_data.items()}
+          for cost_mult in (1.0, 1.5):
+            rt, re, _, ro = engine.simulate(signals, swe_currencies, fx,
+                stop_atr=stop_atr, target_r=None, max_hold=max_hold,
+                ema20_exit=False, donchian_exit=True,
+                donchian_exit_lookback=exit_lookback, cost_multiplier=cost_mult)
+            if len(re):
+                re = re.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or re.empty:
+                    continue
+                start, end = base.iloc[0].start, base.iloc[0].end
+                ep = re.loc[(re.index.date >= pd.Timestamp(start).date()) &
+                            (re.index.date <= pd.Timestamp(end).date())]
+                tp = rt[rt.exit_date.between(start, end)] if len(rt) else rt
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                robustness_rows.append({
+                    "rank_cutoff": rank_cutoff, "stop_atr": stop_atr,
+                    "exit_lookback": exit_lookback, "max_hold": max_hold,
+                    "market_filter": regime_name, "cost_multiplier": cost_mult,
+                    "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(profits/losses, 2) if losses else None,
+                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": ro
+                })
+    pd.DataFrame(robustness_rows).to_csv(OUT / "sweden_robustness_matrix.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
