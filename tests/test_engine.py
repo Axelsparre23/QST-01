@@ -124,6 +124,28 @@ class EngineTests(unittest.TestCase):
         frame.loc[dates[0], "volume"] = 120.0
         result = add_signals(frame, pd.Series([True], index=dates), strategy="pullback")
         self.assertFalse(result.signal.iloc[0])
+    def test_donchian_signal_requires_55_day_breakout(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [110.0], "ema20": [105.0], "ema50": [104.0],
+            "ema200": [100.0], "ema50_prev20": [102.0], "high20_prev": [108.0],
+            "high1_prev": [109.0], "high55_prev": [109.0], "low20_prev": [95.0],
+            "rs20": [0.01], "rs60": [0.04], "volume": [100.0],
+            "volavg": [100.0], "rsi": [60.0],
+        }, index=dates)
+        market = pd.Series([True], index=dates)
+        self.assertTrue(add_signals(frame, market, strategy="donchian").signal.iloc[0])
+        frame.loc[dates[0], "close"] = 108.0
+        self.assertFalse(add_signals(frame, market, strategy="donchian").signal.iloc[0])
+
+    def test_simulator_supports_donchian_exit_without_fixed_target(self):
+        dates = pd.bdate_range("2025-01-02", periods=5)
+        frame = self.make_frame(dates, signal=[True, False, False, False, False],
+                                close=[100, 100, 90, 90, 90], low=[99, 99, 98, 98, 98])
+        frame["low20_prev"] = [95, 95, 95, 95, 95]
+        trades, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {},
+            stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True)
+        self.assertEqual(trades.iloc[0].exit_reason, "donchian20")
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())
