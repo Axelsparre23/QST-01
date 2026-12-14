@@ -204,6 +204,20 @@ class EngineTests(unittest.TestCase):
         result = indicators(frame)
         self.assertIn("low100_prev", result.columns)
         self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
+    def test_calculate_breadth_requires_minimum_coverage(self):
+        dates = pd.date_range("2025-01-01", periods=2, freq="B")
+        data = {
+            "A": pd.DataFrame({"close": [11, 11], "ema200": [10, 10]}, index=dates),
+            "B": pd.DataFrame({"close": [9, 11], "ema200": [10, 10]}, index=dates),
+            "C": pd.DataFrame({"close": [11, float("nan")], "ema200": [10, 10]}, index=dates),
+            "D": pd.DataFrame({"close": [9, float("nan")], "ema200": [10, 10]}, index=dates),
+        }
+        breadth = calculate_breadth(data, min_coverage=0.75)
+        self.assertAlmostEqual(breadth.iloc[0], 0.50)
+        self.assertTrue(pd.isna(breadth.iloc[1]))
+        with self.assertRaises(ValueError):
+            calculate_breadth(data, min_coverage=0)
+
     def test_filter_currency_data_excludes_foreign_listings(self):
         data = {"VOLV-B.ST": "swedish", "NOVO-B.CO": "danish", "SAP.DE": "german"}
         currencies = {"VOLV-B.ST": "SEK", "NOVO-B.CO": "DKK", "SAP.DE": "EUR"}
