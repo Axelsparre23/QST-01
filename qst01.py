@@ -551,7 +551,9 @@ def main():
     pd.DataFrame(longhold_rows).to_csv(OUT / "sweden_longhold_cost_stress.csv", index=False)
 
     # Predeclared robustness grid. The current candidate is not promoted; this
-    # checks alternative regime breadth, stop width, exit horizon and holding cap.
+    # checks alternative regime breadth, stop width, exit horizon and holding cap at 1.5x costs.
+    # Detailed 1.0x-2.5x cost stress is reserved for named candidates to avoid
+    # doubling the runtime of the broad parameter grid.
     swe_breadth = calculate_breadth(swe_data, min_coverage=0.70)
     regime_grid = {
         "STOXX_SMA200": market_series,
@@ -571,7 +573,7 @@ def main():
         for stop_atr in (3.0, 4.0):
          for exit_lookback in (50, 100):
           for max_hold in (60, 90):
-           for cost_mult in (1.0, 1.5):
+           for cost_mult in (1.5,):
             rt, re, _, ro = engine.simulate(signals, swe_currencies, fx,
                 stop_atr=stop_atr, target_r=None, max_hold=max_hold,
                 ema20_exit=False, donchian_exit=True,
