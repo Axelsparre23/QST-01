@@ -41,7 +41,7 @@ jobs:
           print(f"Stockholm time: {local_now.isoformat()}")
           print(f"Scheduled UTC hour: {scheduled_hour}; expected: {expected_utc_hour}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"run={'true' if should_run else 'false'}\\n")
+              f.write(f"run={'true' if should_run else 'false'}\n")
           PY
 
       - name: Check out repository
