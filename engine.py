@@ -70,7 +70,14 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
     """
     if stop_atr <= 0 or (target_r is not None and target_r <= 0) or max_hold < 2 or donchian_exit_lookback < 2 or cost_multiplier <= 0:
         raise ValueError("stop_atr must be positive, target_r positive or None, and max_hold >= 2")
-    dates = sorted(set().union(*[d.index for d in scored.values()])) if scored else []
+    # Build the shared calendar and per-date ticker lists once. The previous
+    # implementation scanned every instrument for every global date in every
+    # parameter simulation, which made research grids unnecessarily expensive.
+    date_tickers = {}
+    for ticker, frame in scored.items():
+        for date in frame.index:
+            date_tickers.setdefault(date, []).append(ticker)
+    dates = sorted(date_tickers)
     rates = {c: s.reindex(s.index.union(dates)).ffill() for c, s in fx.items()}
     rows = {t: dict(zip(d.index, d.itertuples())) for t, d in scored.items()}
     cash, open_pos, pending, trades, curve = CAPITAL, {}, {}, [], []
@@ -111,7 +118,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
 
     for date in dates:
         closed_today.clear()
-        today = [t for t in scored if date in rows[t]]
+        today = date_tickers[date]
 
         # 1. Exits scheduled at the prior close, plus gap stop/target exits.
         for t in [t for t in today if t in open_pos]:
