@@ -524,19 +524,22 @@ def main():
     regime_grid = {
         "STOXX_SMA200": market_series,
         "SWE_BREADTH_50": swe_breadth >= 0.50,
-        "SWE_BREADTH_60": swe_breadth >= 0.60,
         "NO_FILTER": pd.Series(True, index=market_series.index),
     }
+    if swe_benchmark is not None:
+        regime_grid["OMXSPI_SMA200"] = swe_market_series
     robustness_rows = []
     for rank_cutoff in (0.85, 0.90, 0.95):
-      for stop_atr in (3.0, 4.0):
-       for exit_lookback in (50, 100):
-        for max_hold in (60, 90):
-         for regime_name, regime_series in regime_grid.items():
-          signals = {t: add_signals(d, regime_series, strategy="momentum_12_1",
-                      relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
-                     for t, d in swe_data.items()}
-          for cost_mult in (1.0, 1.5):
+      for regime_name, regime_series in regime_grid.items():
+        # Signal frames depend only on rank and regime, not exit, stop or cost.
+        # Build once per pair rather than rebuilding the same 33 DataFrames 8 times.
+        signals = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+                    relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
+                   for t, d in swe_data.items()}
+        for stop_atr in (3.0, 4.0):
+         for exit_lookback in (50, 100):
+          for max_hold in (60, 90):
+           for cost_mult in (1.0, 1.5):
             rt, re, _, ro = engine.simulate(signals, swe_currencies, fx,
                 stop_atr=stop_atr, target_r=None, max_hold=max_hold,
                 ema20_exit=False, donchian_exit=True,
@@ -547,10 +550,10 @@ def main():
                 base = periods[periods.period == period]
                 if base.empty or re.empty:
                     continue
-                start, end = base.iloc[0].start, base.iloc[0].end
-                ep = re.loc[(re.index.date >= pd.Timestamp(start).date()) &
-                            (re.index.date <= pd.Timestamp(end).date())]
-                tp = rt[rt.exit_date.between(start, end)] if len(rt) else rt
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = re.loc[(re.index.date >= pd.Timestamp(start_date).date()) &
+                            (re.index.date <= pd.Timestamp(end_date).date())]
+                tp = rt[rt.exit_date.between(start_date, end_date)] if len(rt) else rt
                 losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
                 profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
                 robustness_rows.append({
