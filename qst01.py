@@ -435,11 +435,17 @@ def main():
             net = float(tp.pnl_sek.sum()) if len(tp) else 0.0
             loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
             wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            benchmark_return = None
+            if swe_benchmark is not None and len(ep) > 1:
+                benchmark_curve = swe_benchmark.Close.reindex(
+                    swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
             swe_rows.append({
                 "universe_size": len(swe_data), "rank_cutoff": rank_cutoff,
                 "market_filter": regime_name, "exit_lookback": exit_lookback,
                 "period": period, "closed_trades": len(tp),
                 "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "benchmark_return_pct": benchmark_return,
                 "gross_pnl_sek": round(gross, 2), "costs_sek": round(costs, 2),
                 "net_pnl_sek": round(net, 2), "profit_factor": round(wins/loss, 2) if loss else None,
                 "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
@@ -662,15 +668,15 @@ def main():
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Expanded-universe research",
         f"European research universe: {len(research_data)} instruments; Sweden-only research universe: {len(swe_data)} instruments. Neither changes live plans.",
-        "", "### Sweden-only research — full period and test period",
-        "```", swe_experiments[swe_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
-        "", "### European research — full period and test period",
-        "```", expanded_experiments[expanded_experiments.period.isin(["full", "test_20"])].to_string(index=False), "```",
+        "", "### Sweden-only research — all chronological periods (OMXSPI price-index benchmark)",
+        "```", swe_experiments.to_string(index=False), "```",
+        "", "### European research — all chronological periods",
+        "```", expanded_experiments.to_string(index=False), "```",
         "", "### Swedish candidate transaction-cost stress — full and test periods",
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
-        "", "Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
+        "", "OMXSPI benchmark returns are price-only and exclude dividends; strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
