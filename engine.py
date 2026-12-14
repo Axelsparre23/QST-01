@@ -8,7 +8,7 @@ RISK_FRACTION = 0.005
 MAX_POSITIONS = 5
 MAX_POSITION_FRACTION = 0.20
 MAX_EXPOSURE = 0.80
-MAX_HOLD = 15              # trading sessions
+MAX_HOLD = 15              # trading sessions, including entry and exit sessions
 MAX_ENTRY_GAP_ATR = 0.50
 STOP_ATR = 2.0
 MAX_GAP_DOWN_ATR = 1.0
@@ -42,7 +42,7 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
         costs = 2 * side_cost(notional, currency)
         stop_loss = shares * STOP_ATR * atr * fx
         if costs > stop_loss:
-            return 0       # fees would be most of the risk; smaller sizes are worse
+            return 0
         if (stop_loss + costs <= budget
                 and notional + side_cost(notional, currency) <= cash):
             break
@@ -51,17 +51,18 @@ def position_size(equity, cash, exposure, price, atr, fx, currency):
 
 
 def simulate(scored, currencies, fx):
-    """One shared cash ledger. scored: {ticker: DataFrame}; fx: {currency: Series of SEK per unit}.
+    """Shared-cash simulation. Signals at close fill next available ticker session open.
 
-    Signals use bar t's close; entries fill at bar t+1's open. EMA20 and time exits
-    are decided at a close and filled at the following open. Stops gapped through
-    fill at the open. Stop is assumed to come before target within one bar.
+    Intraday stops are conservatively assumed to execute before targets. EMA20 and
+    time exits fill at the next open. Any remaining positions are liquidated at the
+    final available close and explicitly recorded as end_of_test trades.
     """
     dates = sorted(set().union(*[d.index for d in scored.values()])) if scored else []
     rates = {c: s.reindex(s.index.union(dates)).ffill() for c, s in fx.items()}
     rows = {t: dict(zip(d.index, d.itertuples())) for t, d in scored.items()}
     cash, open_pos, pending, trades, curve = CAPITAL, {}, {}, [], []
     skipped = {"gap": 0, "size": 0, "slots": 0}
+    closed_today = set()
 
     def rate(ticker, date):
         c = currencies[ticker]
@@ -70,21 +71,36 @@ def simulate(scored, currencies, fx):
     def close_out(ticker, price, date, reason):
         nonlocal cash
         p = open_pos.pop(ticker)
-        value = p["shares"] * price * rate(ticker, date)
-        fee = side_cost(value, currencies[ticker])
-        cash += value - fee
-        pnl = value - fee - p["cost_sek"]
-        trades.append({"ticker": ticker, "currency": currencies[ticker],
-                       "entry_date": p["date"].date().isoformat(),
-                       "exit_date": date.date().isoformat(),
-                       "entry": round(p["entry"], 4), "exit": round(price, 4),
-                       "shares": p["shares"], "pnl_sek": round(pnl, 2),
-                       "r_multiple": round(pnl / p["risk_sek"], 3),
-                       "sessions_held": p["held"], "exit_reason": reason})
+        exit_value = p["shares"] * price * rate(ticker, date)
+        exit_fee = side_cost(exit_value, currencies[ticker])
+        cash += exit_value - exit_fee
+        gross_pnl = exit_value - p["entry_notional_sek"]
+        total_cost = p["entry_fee_sek"] + exit_fee
+        pnl = gross_pnl - total_cost
+        closed_today.add(ticker)
+        trades.append({
+            "ticker": ticker, "currency": currencies[ticker],
+            "entry_date": p["date"].date().isoformat(),
+            "exit_date": date.date().isoformat(),
+            "entry": round(p["entry"], 4), "exit": round(price, 4),
+            "shares": p["shares"],
+            "entry_notional_sek": round(p["entry_notional_sek"], 2),
+            "exit_notional_sek": round(exit_value, 2),
+            "gross_pnl_sek": round(gross_pnl, 2),
+            "entry_cost_sek": round(p["entry_fee_sek"], 2),
+            "exit_cost_sek": round(exit_fee, 2),
+            "total_cost_sek": round(total_cost, 2),
+            "pnl_sek": round(pnl, 2),
+            "gross_r_multiple": round(gross_pnl / p["risk_sek"], 3),
+            "r_multiple": round(pnl / p["risk_sek"], 3),
+            "sessions_held": p["held"], "exit_reason": reason
+        })
 
     for date in dates:
+        closed_today.clear()
         today = [t for t in scored if date in rows[t]]
-        # 1. Exits that happen at the open.
+
+        # 1. Exits scheduled at the prior close, plus gap stop/target exits.
         for t in [t for t in today if t in open_pos]:
             p, bar = open_pos[t], rows[t][date]
             p["held"] += 1
@@ -94,12 +110,13 @@ def simulate(scored, currencies, fx):
                 close_out(t, bar.open, date, p["exit_next"])
             elif bar.open >= p["target"]:
                 close_out(t, bar.open, date, "gap_target")
-        # 2. Entries at the open, best ranked first. A signal expires after one session.
+
+        # 2. Pending orders are consumed on the next available bar for that ticker.
         orders = sorted((pending.pop(t) for t in today if t in pending),
                         key=lambda o: (-o["score"], -o["rs60"], o["ticker"]))
         for o in orders:
             t, bar = o["ticker"], rows[o["ticker"]][date]
-            if t in open_pos:
+            if t in open_pos or t in closed_today:
                 continue
             if (bar.open > o["close"] + MAX_ENTRY_GAP_ATR * o["atr"]
                     or bar.open < o["close"] - MAX_GAP_DOWN_ATR * o["atr"]):
@@ -116,14 +133,18 @@ def simulate(scored, currencies, fx):
                 skipped["size"] += 1
                 continue
             notional = shares * bar.open * r
-            total = notional + side_cost(notional, currencies[t])
-            cash -= total
+            entry_fee = side_cost(notional, currencies[t])
+            cash -= notional + entry_fee
             risk = STOP_ATR * o["atr"]
-            open_pos[t] = {"date": date, "entry": bar.open, "shares": shares,
-                           "cost_sek": total, "risk_sek": shares * risk * r + 2 * side_cost(notional, currencies[t]),
-                           "stop": bar.open - risk, "target": bar.open + TARGET_R * risk,
-                           "held": 1, "exit_next": None, "mark": bar.open * r}
-        # 3. Intraday stop/target, then close-based decisions.
+            open_pos[t] = {
+                "date": date, "entry": bar.open, "shares": shares,
+                "entry_notional_sek": notional, "entry_fee_sek": entry_fee,
+                "risk_sek": shares * risk * r + 2 * entry_fee,
+                "stop": bar.open - risk, "target": bar.open + TARGET_R * risk,
+                "held": 1, "exit_next": None, "mark": bar.open * r
+            }
+
+        # 3. Intraday stop/target, then close-based exit decisions.
         for t in today:
             bar = rows[t][date]
             if t in open_pos:
@@ -136,11 +157,20 @@ def simulate(scored, currencies, fx):
                     p["mark"] = bar.close * rate(t, date)
                     if bar.close < bar.ema20:
                         p["exit_next"] = "ema20"
-                    elif p["held"] >= MAX_HOLD:
+                    elif p["held"] >= max(MAX_HOLD - 1, 1):
+                        # Exit at next open, making total holding time MAX_HOLD sessions.
                         p["exit_next"] = "time"
-            if t not in open_pos and bool(bar.signal) and bar.atr > 0:
+            if (t not in open_pos and t not in closed_today
+                    and bool(bar.signal) and bar.atr > 0):
                 pending[t] = {"ticker": t, "close": bar.close, "atr": bar.atr,
                               "score": bar.score, "rs60": bar.rs60}
+
+        # 4. No unrecorded positions at the end of the test.
+        if date == dates[-1] and open_pos:
+            for t in list(open_pos):
+                if date in rows[t]:
+                    close_out(t, rows[t][date].close, date, "end_of_test")
+
         curve.append((date, cash + sum(p["shares"] * p["mark"] for p in open_pos.values())))
 
     equity = pd.Series(dict(curve), dtype=float)
