@@ -845,7 +845,7 @@ def main():
         "SWE_BREADTH_50": swe_breadth >= 0.50,
         "NO_FILTER": pd.Series(True, index=market_series.index),
     }
-    if swe_benchmark is not None:
+    if swe_market_index is not None:
         pullback_regimes["OMXSPI_SMA200"] = swe_market_series
     pullback_donchian_rows = []
     for regime_name, regime_series in pullback_regimes.items():
@@ -1006,7 +1006,7 @@ def main():
         "```", pullback_ema_experiments.to_string(index=False), "```",
         "", "### Swedish pullback Donchian swing grid — 1.5x costs, all periods",
         "```", pullback_donchian_experiments.to_string(index=False), "```"
-        "", "Benchmark: {swe_benchmark_label}. OMXSGI reinvests dividends; OMXSPI fallback is price-only. Strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
+        "", f"Benchmark: {swe_benchmark_label}. OMXSGI reinvests dividends; OMXSPI fallback is price-only. Strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
