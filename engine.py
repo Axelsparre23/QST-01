@@ -58,15 +58,15 @@ def position_size(equity, cash, exposure, price, atr, fx, currency, stop_atr=STO
 
 def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
              max_hold=MAX_HOLD, ema20_exit=True):
-    """Run a parameterized paper backtest; defaults preserve the live strategy."""
-    if stop_atr <= 0 or target_r <= 0 or max_hold < 2:
-        raise ValueError("stop_atr/target_r must be positive and max_hold >= 2")
     """Shared-cash simulation. Signals at close fill next available ticker session open.
 
     Intraday stops are conservatively assumed to execute before targets. EMA20 and
     time exits fill at the next open. Any remaining positions are liquidated at the
     final available close and explicitly recorded as end_of_test trades.
+    Defaults preserve the live strategy; optional parameters are for research.
     """
+    if stop_atr <= 0 or target_r <= 0 or max_hold < 2:
+        raise ValueError("stop_atr/target_r must be positive and max_hold >= 2")
     dates = sorted(set().union(*[d.index for d in scored.values()])) if scored else []
     rates = {c: s.reindex(s.index.union(dates)).ffill() for c, s in fx.items()}
     rows = {t: dict(zip(d.index, d.itertuples())) for t, d in scored.items()}
