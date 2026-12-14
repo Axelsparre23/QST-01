@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule, add_signals, filter_currency_data
+from qst01 import apply_earnings_rule, add_signals, filter_currency_data, calculate_breadth
 
 
 class EngineTests(unittest.TestCase):
