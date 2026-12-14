@@ -1,25 +1,20 @@
 name: QST-01 daily research run
-
 on:
   schedule:
-    # 18:00 Stockholm: 17:00 UTC in CET, 16:00 UTC in CEST.
     - cron: "0 16 * * 1-5"
     - cron: "0 17 * * 1-5"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: qst01-daily
   cancel-in-progress: false
-
 jobs:
-  backtest:
+  research:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check whether this is the correct Stockholm-time schedule
+      - name: Check Stockholm schedule
         id: guard
         env:
           SCHEDULE: ${{ github.event.schedule }}
@@ -31,56 +26,35 @@ jobs:
           fi
           python - <<'PY'
           import os
-          from datetime import datetime, timezone
+          from datetime import datetime
           from zoneinfo import ZoneInfo
-          schedule = os.environ["SCHEDULE"]
-          scheduled_hour = int(schedule.split()[1])
-          local_now = datetime.now(ZoneInfo("Europe/Stockholm"))
-          expected_utc_hour = 18 - int(local_now.utcoffset().total_seconds() // 3600)
-          should_run = scheduled_hour == expected_utc_hour
-          print(f"Stockholm time: {local_now.isoformat()}")
-          print(f"Scheduled UTC hour: {scheduled_hour}; expected: {expected_utc_hour}")
+          hour = int(os.environ["SCHEDULE"].split()[1])
+          local = datetime.now(ZoneInfo("Europe/Stockholm"))
+          expected = 18 - int(local.utcoffset().total_seconds() // 3600)
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"run={'true' if should_run else 'false'}\n")
+              f.write("run=" + str(hour == expected).lower() + "\n")
+          print(local.isoformat(), "scheduled UTC:", hour, "expected:", expected)
           PY
-
-      - name: Check out repository
+      - uses: actions/checkout@v4
         if: steps.guard.outputs.run == 'true'
-        uses: actions/checkout@v4
-
-      - name: Set up Python
+      - uses: actions/setup-python@v5
         if: steps.guard.outputs.run == 'true'
-        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: QST-01/requirements.txt
-
-      - name: Extract project archive
-        if: steps.guard.outputs.run == 'true'
-        run: unzip -q QST-01-project.zip
-
       - name: Install dependencies
         if: steps.guard.outputs.run == 'true'
-        working-directory: QST-01
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
-      - name: Run QST-01 backtest and deterministic report
+      - name: Run QST-01
         if: steps.guard.outputs.run == 'true'
-        working-directory: QST-01
-        run: python -m qst.backtest
-
+        run: python qst01.py
       - name: Upload reports
         if: always() && steps.guard.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: qst01-report-${{ github.run_number }}
-          path: |
-            QST-01/output/report.md
-            QST-01/output/metrics.csv
-            QST-01/output/trades.csv
-            QST-01/output/equity_curve.csv
-          if-no-files-found: warn
+          path: output/
+          if-no-files-found: error
           retention-days: 30
