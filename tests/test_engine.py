@@ -25,7 +25,7 @@ class EngineTests(unittest.TestCase):
         self.assertAlmostEqual(engine.side_cost(1000, "DKK", 1.5), 6.0)
 
     def test_position_size_respects_risk_and_cash(self):
-        shares = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK")
+        shares = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK", stop_atr=2.0)
         self.assertGreater(shares, 0)
         notional = shares * 100
         total_risk = shares * 2 + 2 * engine.side_cost(notional, "SEK", 1.0)
@@ -100,6 +100,30 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(add_signals(frame, market, min_score=90).signal.iloc[0])
         with self.assertRaises(ValueError):
             add_signals(frame, market, min_score=101)
+    def test_simulator_can_disable_ema20_exit(self):
+        dates = pd.bdate_range("2025-01-02", periods=6)
+        frame = self.make_frame(dates, signal=[True, False, False, False, False, False],
+                                close=[100, 100, 89, 100, 100, 100],
+                                low=[99, 99, 89, 99, 99, 99])
+        # Entry is 100; close below EMA20 schedules exit for the following open.
+        on, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {}, ema20_exit=True)
+        off, _, _, _ = engine.simulate({"TEST": frame}, {"TEST": "SEK"}, {}, ema20_exit=False)
+        self.assertEqual(on.iloc[0].exit_reason, "ema20")
+        self.assertNotEqual(off.iloc[0].exit_reason, "ema20")
+
+    def test_pullback_signal_requires_low_volume_rsi_and_prior_high_reclaim(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [100.0], "ema20": [99.0], "ema50": [98.0],
+            "ema200": [97.0], "ema50_prev20": [96.0], "high20_prev": [101.0],
+            "high1_prev": [99.0], "rs20": [0.03], "rs60": [0.06],
+            "volume": [80.0], "volavg": [100.0], "rsi": [50.0],
+        }, index=dates)
+        result = add_signals(frame, pd.Series([True], index=dates), strategy="pullback")
+        self.assertTrue(result.signal.iloc[0])
+        frame.loc[dates[0], "volume"] = 120.0
+        result = add_signals(frame, pd.Series([True], index=dates), strategy="pullback")
+        self.assertFalse(result.signal.iloc[0])
     def test_unknown_earnings_date_blocks_trade_plan(self):
         plan = {"decision": "TRADE IF CONDITIONS HOLD"}
         result = apply_earnings_rule(plan, [], pd.Timestamp("2025-01-06").date())
