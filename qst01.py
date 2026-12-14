@@ -567,6 +567,51 @@ def main():
                     "positions_open_at_end": ro
                 })
     pd.DataFrame(robustness_rows).to_csv(OUT / "sweden_robustness_matrix.csv", index=False)
+
+    # Follow-up cost stress for the strongest predeclared configuration in the
+    # robustness grid. It remains research-only and is not promoted to live use.
+    robust_candidate_signals = {t: add_signals(d, pd.Series(True, index=market_series.index),
+        strategy="momentum_12_1", relative_rank=swe_rank[t], rank_threshold=0.95)
+        for t, d in swe_data.items()}
+    robust_candidate_signals = {t: add_signals(d, swe_breadth >= 0.50,
+        strategy="momentum_12_1", relative_rank=swe_rank[t], rank_threshold=0.95)
+        for t, d in swe_data.items()}
+    robust_cost_rows = []
+    for cost_mult in (1.0, 1.5, 2.0, 2.5):
+        rct, rce, _, rco = engine.simulate(robust_candidate_signals, swe_currencies, fx,
+            stop_atr=3.0, target_r=None, max_hold=60, ema20_exit=False,
+            donchian_exit=True, donchian_exit_lookback=100, cost_multiplier=cost_mult)
+        if len(rce):
+            rce = rce.iloc[COMMON_WARMUP_SESSIONS:]
+        if cost_mult == 1.0:
+            rct.to_csv(OUT / "sweden_robust_candidate_trades.csv", index=False)
+            rce.rename("equity_sek").to_csv(OUT / "sweden_robust_candidate_equity.csv", index_label="date")
+            if len(rct):
+                rct.assign(exit_year=rct.exit_date.str[:4]).groupby("exit_year").pnl_sek.agg(
+                    ["count", "sum", "mean"]).round(2).to_csv(OUT / "sweden_robust_candidate_by_year.csv")
+                rct.groupby("ticker").pnl_sek.agg(["count", "sum", "mean"]).round(2).to_csv(
+                    OUT / "sweden_robust_candidate_by_ticker.csv")
+        for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or rce.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = rce.loc[(rce.index.date >= pd.Timestamp(start).date()) &
+                         (rce.index.date <= pd.Timestamp(end).date())]
+            tp = rct[rct.exit_date.between(start, end)] if len(rct) else rct
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            robust_cost_rows.append({
+                "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": rco
+            })
+    pd.DataFrame(robust_cost_rows).to_csv(OUT / "sweden_robust_candidate_cost_stress.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
