@@ -570,9 +570,7 @@ def main():
 
     # Follow-up cost stress for the strongest predeclared configuration in the
     # robustness grid. It remains research-only and is not promoted to live use.
-    robust_candidate_signals = {t: add_signals(d, pd.Series(True, index=market_series.index),
-        strategy="momentum_12_1", relative_rank=swe_rank[t], rank_threshold=0.95)
-        for t, d in swe_data.items()}
+
     robust_candidate_signals = {t: add_signals(d, swe_breadth >= 0.50,
         strategy="momentum_12_1", relative_rank=swe_rank[t], rank_threshold=0.95)
         for t, d in swe_data.items()}
