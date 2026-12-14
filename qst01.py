@@ -84,6 +84,9 @@ def indicators(frame):
     gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
     loss = -delta.clip(upper=0).ewm(alpha=1/14, adjust=False).mean()
     rsi = 100 - 100 / (1 + gain / loss.replace(0, np.nan))
+    # Standard RSI boundary handling: all gains -> 100; a flat series -> 50.
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    rsi = rsi.mask((loss == 0) & (gain == 0), 50.0)
     prev = c.shift(1)
     tr = pd.concat([h-l, (h-prev).abs(), (l-prev).abs()], axis=1).max(axis=1)
     return pd.DataFrame({
