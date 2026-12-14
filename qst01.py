@@ -599,9 +599,15 @@ def main():
             tp = rct[rct.exit_date.between(start, end)] if len(rct) else rct
             loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
             wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            benchmark_return = None
+            if swe_benchmark is not None and len(ep) > 1:
+                benchmark_curve = swe_benchmark.Close.reindex(
+                    swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
             robust_cost_rows.append({
                 "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
                 "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                "benchmark_return_pct": benchmark_return,
                 "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
                 "profit_factor": round(wins/loss, 2) if loss else None,
                 "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
@@ -713,7 +719,9 @@ def main():
         "```", pd.DataFrame(candidate_rows)[pd.DataFrame(candidate_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish 100-session exit / 120-session hold cost stress — full and test periods",
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
-        "", "Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
+        "", "### Swedish top-5% breadth candidate — cost stress across all periods",
+        "```", pd.DataFrame(robust_cost_rows).to_string(index=False), "```",
+        "", "OMXSPI is a price index; benchmark returns exclude dividends. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
