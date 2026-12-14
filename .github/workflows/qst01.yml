@@ -1,7 +1,5 @@
 name: QST-01 daily research run
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "0 16 * * 1-5"
     - cron: "0 17 * * 1-5"
