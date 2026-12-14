@@ -67,6 +67,7 @@ def indicators(frame):
         "high55_prev": h.shift(1).rolling(55).max(),
         "low20_prev": l.shift(1).rolling(20).min(),
         "low50_prev": l.shift(1).rolling(50).min(),
+        "low100_prev": l.shift(1).rolling(100).min(),
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
@@ -405,9 +406,9 @@ def main():
         ss = {t: add_signals(d, regime_series, strategy="momentum_12_1",
                              relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
               for t, d in swe_data.items()}
-        for exit_lookback in (20, 50):
+        for exit_lookback in (20, 50, 100):
           st, se, _, so = engine.simulate(ss, swe_currencies, fx, stop_atr=3.0,
-              target_r=None, max_hold=60, ema20_exit=False, donchian_exit=True,
+              target_r=None, max_hold=(120 if exit_lookback == 100 else 60), ema20_exit=False, donchian_exit=True,
               donchian_exit_lookback=exit_lookback)
           if len(se):
               se = se.iloc[COMMON_WARMUP_SESSIONS:]
@@ -476,6 +477,34 @@ def main():
                 "positions_open_at_end": co
             })
     pd.DataFrame(candidate_rows).to_csv(OUT / "sweden_candidate_cost_stress.csv", index=False)
+    # Long-hold sensitivity: 100-session low exit and 120-session max hold.
+    longhold_rows = []
+    for cost_mult in (1.0, 1.5, 2.0):
+        lt, le, _, lo = engine.simulate(candidate_signals, swe_currencies, fx,
+            stop_atr=3.0, target_r=None, max_hold=120, ema20_exit=False,
+            donchian_exit=True, donchian_exit_lookback=100, cost_multiplier=cost_mult)
+        if len(le):
+            le = le.iloc[COMMON_WARMUP_SESSIONS:]
+        for period in ("full", "train_60", "validation_20", "test_20"):
+            base = periods[periods.period == period]
+            if base.empty or le.empty:
+                continue
+            start, end = base.iloc[0].start, base.iloc[0].end
+            ep = le.loc[(le.index.date >= pd.Timestamp(start).date()) & (le.index.date <= pd.Timestamp(end).date())]
+            tp = lt[lt.exit_date.between(start, end)] if len(lt) else lt
+            loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+            longhold_rows.append({
+                "cost_multiplier": cost_mult, "period": period, "closed_trades": len(tp),
+                "equity_return_pct": round((ep.iloc[-1] / ep.iloc[0] - 1) * 100, 2) if len(ep)>1 else None,
+                "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                "profit_factor": round(wins/loss, 2) if loss else None,
+                "win_rate_pct": round(float((tp.pnl_sek > 0).mean())*100, 2) if len(tp) else None,
+                "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                "positions_open_at_end": lo
+            })
+    pd.DataFrame(longhold_rows).to_csv(OUT / "sweden_longhold_cost_stress.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
