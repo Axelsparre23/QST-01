@@ -625,6 +625,58 @@ def main():
                 "positions_open_at_end": rco
             })
     pd.DataFrame(robust_cost_rows).to_csv(OUT / "sweden_robust_candidate_cost_stress.csv", index=False)
+
+    # Shorter swing-horizon research: 15/30-session caps, 20/50-session
+    # trailing-low exits, fixed 1.5x costs. Kept separate from long-hold momentum.
+    swing_regimes = {"SWE_BREADTH_50": swe_breadth >= 0.50}
+    if swe_benchmark is not None:
+        swing_regimes["OMXSPI_SMA200"] = swe_market_series
+    swing_rows = []
+    for rank_cutoff in (0.70, 0.80, 0.90):
+      for regime_name, regime_series in swing_regimes.items():
+        swing_signals = {t: add_signals(d, regime_series, strategy="momentum_12_1",
+            relative_rank=swe_rank[t], rank_threshold=rank_cutoff)
+            for t, d in swe_data.items()}
+        for stop_atr in (2.0, 3.0):
+         for exit_lookback in (20, 50):
+          for max_hold in (15, 30):
+            swt, swe, _, swo = engine.simulate(swing_signals, swe_currencies, fx,
+                stop_atr=stop_atr, target_r=None, max_hold=max_hold,
+                ema20_exit=False, donchian_exit=True,
+                donchian_exit_lookback=exit_lookback, cost_multiplier=1.5)
+            if len(swe):
+                swe = swe.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or swe.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = swe.loc[(swe.index.date >= pd.Timestamp(start_date).date()) &
+                             (swe.index.date <= pd.Timestamp(end_date).date())]
+                tp = swt[swt.exit_date.between(start_date, end_date)] if len(swt) else swt
+                loss = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                wins = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                benchmark_return = None
+                if swe_benchmark is not None and len(ep) > 1:
+                    benchmark_curve = swe_benchmark.Close.reindex(
+                        swe_benchmark.index.union(ep.index)).ffill().loc[ep.index].dropna()
+                    benchmark_return = engine.curve_stats(benchmark_curve).get("total_return_pct")
+                swing_rows.append({
+                    "rank_cutoff": rank_cutoff, "market_filter": regime_name,
+                    "stop_atr": stop_atr, "exit_lookback": exit_lookback,
+                    "max_hold": max_hold, "cost_multiplier": 1.5,
+                    "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                    "benchmark_return_pct": benchmark_return,
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(wins/loss, 2) if loss else None,
+                    "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": swo
+                })
+    swing_experiments = pd.DataFrame(swing_rows)
+    swing_experiments.to_csv(OUT / "sweden_swing_horizon_matrix.csv", index=False)
     # Broad-universe cross-sectional momentum research (not used by live scanner).
     expanded_momentum = pd.DataFrame({t: d["mom_12_1"] for t, d in research_data.items()})
     expanded_rank = expanded_momentum.rank(axis=1, pct=True)
@@ -730,14 +782,15 @@ def main():
         "```", pd.DataFrame(longhold_rows)[pd.DataFrame(longhold_rows).period.isin(["full", "test_20"])].to_string(index=False), "```",
         "", "### Swedish top-5% breadth candidate — cost stress across all periods",
         "```", pd.DataFrame(robust_cost_rows).to_string(index=False), "```",
+        "", "### Swedish short-horizon swing grid — 1.5x costs, all periods",
+        "```", swing_experiments.to_string(index=False), "```",
         "", "OMXSPI benchmark returns are price-only and exclude dividends; strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
         "- Today's large caps only: survivorship bias.",
         "- Costs use Avanza Mini-style fee assumptions and assumed slippage; verify current market-specific fees and actual fills.",
-        "- The historical test slice has now been inspected repeatedly during research; it is no longer a pristine holdout. Use future paper-trading data as the next untouched validation set. "
-        "The test slice is not pristine if rules are later changed after viewing it.",
+        "- The historical test slice has now been inspected repeatedly during research; it is no longer a pristine holdout. Use future paper-trading data as the next untouched validation set.",
         "- Earnings dates come from Yahoo and are not applied in the backtest; no exchange-holiday calendar. A plan expires after the next session.",
         "- Research and paper trading only."]
     (OUT / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
