@@ -758,6 +758,8 @@ def main():
                 "risk_fraction_pct": round(risk_fraction*100, 2), "period": period,
                 "closed_trades": len(tp),
                 "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                "avg_initial_risk_pct_equity": round(float(tp.initial_risk_pct_equity.mean()), 3) if len(tp) and "initial_risk_pct_equity" in tp else None,
+                "avg_position_fraction_pct": round(float(tp.position_fraction_pct.mean()), 3) if len(tp) and "position_fraction_pct" in tp else None,
                 "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
                 "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
                 "profit_factor": (round(float(tp.loc[tp.pnl_sek>0,"pnl_sek"].sum()) /
