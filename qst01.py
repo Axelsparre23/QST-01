@@ -1277,7 +1277,11 @@ def main():
         "", "### Swedish pullback EMA20 / fixed-target exit grid — 1.5x costs, all periods",
         "```", pullback_ema_experiments.to_string(index=False), "```",
         "", "### Swedish pullback Donchian swing grid — 1.5x costs, all periods",
-        "```", pullback_donchian_experiments.to_string(index=False), "```"
+        "```", pullback_donchian_experiments.to_string(index=False), "```",
+        "", "### Rolling walk-forward selection — 3-year train, 1-year OOS; 1.5x and 2.0x costs",
+        "Selection gate: at least 15 training trades, PF > 1.05, positive return and max drawdown no worse than -15%; otherwise cash.",
+        "```", wf_summary.to_string(index=False), "```",
+        "Fold-level selections and test results: walk_forward_folds.csv.",
         "", f"Benchmark: {swe_benchmark_label}. OMXSGI reinvests dividends; OMXSPI fallback is price-only. Strategy stock prices are dividend-adjusted. Additional Swedish robustness grid: sweden_robustness_matrix.csv. No parameter is auto-selected.",
         "", "CSV detail files: expanded_universe_experiments.csv and sweden_universe_experiments.csv.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
