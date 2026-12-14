@@ -57,7 +57,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(len(trades), 1)
         self.assertEqual(trades.iloc[0].exit_reason, "time")
         self.assertEqual(trades.iloc[0].sessions_held, engine.MAX_HOLD)
-        self.assertEqual(trades.iloc[0].exit_date, dates[engine.MAX_HOLD])
+        self.assertEqual(trades.iloc[0].exit_date, dates[engine.MAX_HOLD].date().isoformat())
 
     def test_final_open_position_is_liquidated_and_recorded(self):
         dates = pd.bdate_range("2025-02-03", periods=2)
