@@ -178,7 +178,7 @@ def trade_stats(trades):
 
 def period_table(equity, trades, benchmark=None):
     """Chronological 60/20/20 slices; zero-trade periods are explicitly unvalidated."""
-    columns = ["period", "start", "end", "status", "entries", "closed_trades",
+    columns = ["period", "start", "end", "status", "closed_trades",
                "total_return_pct", "cagr_pct", "max_drawdown_pct", "sharpe_rf0",
                "sortino_rf0", "win_rate_pct", "profit_factor", "expectancy_sek",
                "expectancy_r", "avg_sessions_held", "benchmark_return_pct"]
@@ -193,16 +193,12 @@ def period_table(equity, trades, benchmark=None):
         if len(e) < 2:
             continue
         start, end = e.index[0].date().isoformat(), e.index[-1].date().isoformat()
-        if len(trades):
-            entries = trades[trades.entry_date.between(start, end)]
-            closed = trades[trades.exit_date.between(start, end)]
-        else:
-            entries, closed = trades, trades
+        closed = trades[trades.exit_date.between(start, end)] if len(trades) else trades
         stats = curve_stats(e)
         trade_metrics = trade_stats(closed)
         status = "NO_CLOSED_TRADES_UNVALIDATED" if closed.empty else "TRADES_OBSERVED"
         row = {"period": name, "start": start, "end": end, "status": status,
-               "entries": int(len(entries)), "closed_trades": int(len(closed)),
+               "closed_trades": int(len(closed)),
                **stats, **{k: v for k, v in trade_metrics.items() if k != "trades"}}
         if benchmark is not None:
             bench = benchmark.reindex(benchmark.index.union(e.index)).ffill().loc[e.index].dropna()
