@@ -687,6 +687,9 @@ def main():
                     "period": period, "closed_trades": len(tp),
                     "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
                     "benchmark_return_pct": benchmark_return,
+                    "excess_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100 - benchmark_return, 2)
+                        if benchmark_return is not None and len(ep)>1 else None,
+                    "cagr_pct": engine.curve_stats(ep).get("cagr_pct"),
                     "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
                     "profit_factor": round(wins/loss, 2) if loss else None,
                     "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
