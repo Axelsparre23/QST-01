@@ -264,8 +264,8 @@ class EngineTests(unittest.TestCase):
         from qst01 import indicators
         idx = pd.bdate_range("2020-01-01", periods=230)
         frame = pd.DataFrame({
-            "Open": range(100, 230), "High": range(101, 231),
-            "Low": range(99, 229), "Close": range(100, 230),
+            "Open": range(100, 330), "High": range(101, 331),
+            "Low": range(99, 329), "Close": range(100, 330),
             "Volume": [1000] * 130
         }, index=idx)
         result = indicators(frame)
