@@ -40,13 +40,13 @@ class WalkForwardTests(unittest.TestCase):
         dates = pd.bdate_range("2020-01-01", periods=300)
         frame = pd.DataFrame({"signal": True, "close": 100.0}, index=dates)
         masked = walkforward._masked_frames(
-            {"ABC": frame}, dates[260], dates[280], warmup=252
+            {"ABC": frame}, dates[260], dates[281], warmup=252
         )["ABC"]
         self.assertFalse(masked.loc[dates[250], "signal"])
         self.assertTrue(masked.loc[dates[260], "signal"])
         self.assertTrue(masked.loc[dates[280], "signal"])
         self.assertFalse(masked.loc[dates[281], "signal"])
-        self.assertEqual(len(masked), 281)
+        self.assertEqual(len(masked), 282)
 
 
 if __name__ == "__main__":
