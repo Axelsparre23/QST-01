@@ -30,6 +30,7 @@ python news.py
 - `output/sweden_short_swing_candidate_cost_stress.csv`: short-horizon pullback candidates stress-tested at 1.0x–2.5x costs
 - `output/sweden_short_swing_risk_sensitivity.csv`: short-swing return/drawdown sensitivity to 0.5%–1.5% risk per trade
 - `output/sweden_candidate_cost_stress.csv` and `output/sweden_longhold_cost_stress.csv`: earlier candidate and longer-hold cost tests
+- `output/walk_forward_folds.csv` and `output/walk_forward_summary.csv`: rolling 3-year training / 1-year out-of-sample tests, with 1.5x and 2.0x cost assumptions
 
 ## Strategy outline
 - Universe: `universe.csv` (large caps). Regime: STOXX 50 above its 200-day SMA.
@@ -44,5 +45,5 @@ python news.py
 
 ## Assumptions and limitations
 Shared-cash simulation in SEK with whole shares (constants in `engine.py`). Commission and local-currency minimums use Avanza Mini-style rates (0.25%, minimum one local currency unit); automatic FX spread is modelled at 0.25% per side. Slippage remains a conservative 0.10% per side assumption. Verify your actual courtage class and each market's current fee schedule before relying on the model. Data: Yahoo Finance and Google News RSS. Survivorship bias,
-earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, no walk-forward optimisation, price-only benchmark.
-All cross-sectional, Swedish, European and short-horizon variants are research-only and do not alter the live scanner. The historical test slice has been inspected repeatedly and is no longer a pristine holdout; use future paper-trading observations for untouched validation. Research software: no live orders, not investment advice.
+earnings dates from Yahoo (live plans only, not backtested), no holiday calendar, walk-forward selection is research-only, price-only benchmark.
+All cross-sectional, Swedish, European, short-horizon and walk-forward variants are research-only and do not alter the live scanner. Walk-forward selection requires at least 15 training trades, PF above 1.05, positive training return and drawdown no worse than 15%; otherwise it stays in cash. Historical folds remain exploratory because the universe and research design have been inspected; future paper trading is still required. The historical test slice has been inspected repeatedly and is no longer a pristine holdout; use future paper-trading observations for untouched validation. Research software: no live orders, not investment advice.
