@@ -56,7 +56,9 @@ def indicators(frame):
         "ema50_prev20": c.ewm(span=50, adjust=False).mean().shift(20)
     })
 
-def add_signals(d, market_ok):
+def add_signals(d, market_ok, min_score=70):
+    if not 0 <= min_score <= 100:
+        raise ValueError("min_score must be between 0 and 100")
     x = d.copy()
     # Momentum continuation/breakout: all values are known at this session's close.
     x["trend"] = (x.close > x.ema20) & (x.ema20 > x.ema50) & (x.ema50 > x.ema200)
@@ -74,7 +76,7 @@ def add_signals(d, market_ok):
         x.rsi_ok.astype(int) * 10
     )
     x["market_ok"] = market_ok.reindex(x.index, method="ffill").fillna(False).astype(bool)
-    x["setup"] = (x.score >= 70) & x.trend & x.ema_rising & x.momentum
+    x["setup"] = (x.score >= min_score) & x.trend & x.ema_rising & x.momentum
     x["signal"] = x.setup & x.market_ok
     return x
 
@@ -203,6 +205,24 @@ def main():
     bench_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
     periods = engine.period_table(equity, trades, bench_sek)
 
+    # Fixed, predeclared threshold sensitivity; report every variant, never auto-select.
+    sensitivity_rows = []
+    for threshold in (70, 80, 90, 100):
+        variant = {t: add_signals(d, market_series, min_score=threshold)
+                   for t, d in data.items()}
+        variant_trades, variant_equity, _, variant_open = engine.simulate(variant, currencies, fx)
+        if len(variant_equity):
+            variant_equity = variant_equity.iloc[200:]
+        variant_periods = engine.period_table(variant_equity, variant_trades, bench_sek)
+        for record in variant_periods.to_dict("records"):
+            sensitivity_rows.append({"score_threshold": threshold, **record,
+                                     "positions_open_at_end": variant_open})
+    sensitivity = pd.DataFrame(sensitivity_rows)
+    sensitivity.to_csv(OUT / "strategy_sensitivity.csv", index=False)
+    gross_trade_pnl = float(trades.gross_pnl_sek.sum()) if len(trades) else 0.0
+    estimated_costs = float(trades.total_cost_sek.sum()) if len(trades) else 0.0
+    net_trade_pnl = float(trades.pnl_sek.sum()) if len(trades) else 0.0
+
     sig = pd.DataFrame(rows).sort_values(["signal", "score", "rs60_pct"], ascending=False)
     sig.to_csv(OUT / "signals.csv", index=False)
     pd.DataFrame(plans, columns=None if plans else ["ticker", "decision"]).to_csv(
@@ -239,11 +259,19 @@ def main():
         "", "## Simulated backtest (not real performance)",
         "```", periods.to_string(index=False), "```",
         f"Signals skipped: {skipped}. Positions open at end: {still_open}.",
+        "", "## Trade P&L and cost attribution",
+        f"- Gross realized trade P&L: {gross_trade_pnl:.2f} SEK",
+        f"- Estimated round-trip costs: {estimated_costs:.2f} SEK",
+        f"- Net realized trade P&L: {net_trade_pnl:.2f} SEK",
+        "- Cost model: Avanza Mini-style commission (0.25%, minimum one local currency unit), 0.25% automatic FX spread per side for non-SEK trades, plus assumed 0.10% slippage per side.",
+        "", "## Score-threshold sensitivity",
+        "Exploratory fixed-rule comparison at thresholds 70, 80, 90 and 100. All variants use identical dates, universe, sizing and costs; no threshold is auto-selected.",
+        "```", sensitivity.to_string(index=False), "```",
         "Benchmark is the STOXX 50 price index in SEK; it excludes dividends while the stock data includes them.",
         "", "## Data-quality warnings"] + ([f"- {w}" for w in warnings] or ["- None detected."])
     lines += ["", "## Limitations",
         "- Today's large caps only: survivorship bias.",
-        "- Fees, spread and FX costs are assumptions, not your broker's price list.",
+        "- Costs use Avanza Mini-style fee assumptions and assumed slippage; verify current market-specific fees and actual fills.",
         "- Periods are chronological slices of a fixed rule set, not walk-forward optimisation. "
         "The test slice is not pristine if rules are later changed after viewing it.",
         "- Earnings dates come from Yahoo and are not applied in the backtest; no exchange-holiday calendar. A plan expires after the next session.",
