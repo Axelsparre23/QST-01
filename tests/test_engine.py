@@ -1,7 +1,8 @@
 import unittest
+from unittest.mock import patch
 import pandas as pd
 import engine
-from qst01 import apply_earnings_rule, add_signals, filter_currency_data, calculate_breadth
+from qst01 import apply_earnings_rule, add_signals, filter_currency_data, calculate_breadth, download_omxsgi_total_return
 
 
 class EngineTests(unittest.TestCase):
@@ -207,6 +208,19 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["low10_prev"].iloc[11], 100.0)
         self.assertIn("low100_prev", result.columns)
         self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
+    @patch("qst01.pd.read_csv")
+    def test_omxsgi_total_return_benchmark_parses_fred_series(self, mock_read_csv):
+        dates = pd.bdate_range("2020-01-01", periods=230)
+        mock_read_csv.return_value = pd.DataFrame({
+            "observation_date": dates.strftime("%Y-%m-%d"),
+            "NASDAQOMXSGI": [100.0 + i for i in range(len(dates))]
+        })
+        result = download_omxsgi_total_return()
+        self.assertEqual(len(result), 230)
+        self.assertEqual(result.columns.tolist(), ["Close"])
+        self.assertAlmostEqual(result.Close.iloc[0], 100.0)
+        self.assertAlmostEqual(result.Close.iloc[-1], 329.0)
+
     def test_calculate_breadth_requires_minimum_coverage(self):
         dates = pd.date_range("2025-01-01", periods=2, freq="B")
         data = {
