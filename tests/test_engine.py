@@ -204,6 +204,17 @@ class EngineTests(unittest.TestCase):
         result = indicators(frame)
         self.assertIn("low100_prev", result.columns)
         self.assertAlmostEqual(result["low100_prev"].iloc[-1], 128.0)
+    def test_indicators_include_10_session_prior_low(self):
+        from qst01 import indicators
+        idx = pd.bdate_range("2020-01-01", periods=30)
+        frame = pd.DataFrame({
+            "Open": range(100, 130), "High": range(101, 131),
+            "Low": range(99, 129), "Close": range(100, 130),
+            "Volume": [1000] * 30
+        }, index=idx)
+        result = indicators(frame)
+        self.assertIn("low10_prev", result.columns)
+        self.assertAlmostEqual(result["low10_prev"].iloc[-1], 118.0)
     def test_calculate_breadth_requires_minimum_coverage(self):
         dates = pd.date_range("2025-01-01", periods=2, freq="B")
         data = {
