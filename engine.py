@@ -200,8 +200,7 @@ def period_table(equity, trades, benchmark=None):
             entries, closed = trades, trades
         stats = curve_stats(e)
         trade_metrics = trade_stats(closed)
-        status = "NO_ENTRIES_UNVALIDATED" if entries.empty else (
-            "NO_CLOSED_TRADES_UNVALIDATED" if closed.empty else "TRADES_OBSERVED")
+        status = "NO_CLOSED_TRADES_UNVALIDATED" if closed.empty else "TRADES_OBSERVED"
         row = {"period": name, "start": start, "end": end, "status": status,
                "entries": int(len(entries)), "closed_trades": int(len(closed)),
                **stats, **{k: v for k, v in trade_metrics.items() if k != "trades"}}
