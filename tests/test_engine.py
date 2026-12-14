@@ -67,6 +67,25 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(engine.position_size(10000, 10000, 0, 100, 1, 0, "EUR"), 0)
         self.assertEqual(engine.position_size(10000, 10000, 0, float("nan"), 1, 1, "SEK"), 0)
 
+
+    def test_foreign_position_is_revalued_when_local_exchange_is_closed(self):
+        dates = pd.bdate_range("2025-01-06", periods=5)
+        foreign_dates = dates[[0, 2, 4]]
+        local_dates = dates[[1, 3]]
+        foreign = self.make_frame(foreign_dates, signal=[True, False, False])
+        local = self.make_frame(local_dates)
+        fx = {"DKK": pd.Series([1.50, 1.50, 1.50, 1.60, 1.60], index=dates)}
+        trades, equity, _, _ = engine.simulate(
+            {"DKK_TEST": foreign, "SEK_TEST": local},
+            {"DKK_TEST": "DKK", "SEK_TEST": "SEK"}, fx)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades.iloc[0].entry_date, dates[2].date().isoformat())
+        # No DKK bar exists on dates[3], but the SEK value should reflect FX.
+        self.assertGreater(equity.loc[dates[3]], equity.loc[dates[2]])
+        self.assertAlmostEqual(
+            equity.loc[dates[3]] - equity.loc[dates[2]],
+            trades.iloc[0].shares * 100.0 * 0.10, places=2)
+
     def test_simulator_enters_next_session_and_stops(self):
         dates = pd.to_datetime(["2025-01-02", "2025-01-03", "2025-01-06"])
         frame = self.make_frame(dates, signal=[True, False, False],

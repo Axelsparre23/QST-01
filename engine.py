@@ -83,6 +83,9 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
     cash, open_pos, pending, trades, curve = CAPITAL, {}, {}, [], []
     skipped = {"gap": 0, "size": 0, "slots": 0}
     closed_today = set()
+    # Keep the last local-currency close so positions on closed exchanges can
+    # still be marked in SEK using the latest available FX rate each global day.
+    last_close = {ticker: None for ticker in scored}
 
     def rate(ticker, date):
         c = currencies[ticker]
@@ -122,6 +125,12 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
     for date in dates:
         closed_today.clear()
         today = date_tickers[date]
+
+        # Revalue existing positions in SEK even when their local exchange is
+        # closed today. Use the last local close and today's latest available FX.
+        for t, p in open_pos.items():
+            if last_close[t] is not None:
+                p["mark"] = last_close[t] * rate(t, date)
 
         # 1. Exits scheduled at the prior close, plus gap stop/target exits.
         for t in [t for t in today if t in open_pos]:
@@ -173,6 +182,7 @@ def simulate(scored, currencies, fx, *, stop_atr=STOP_ATR, target_r=TARGET_R,
         # 3. Intraday stop/target, then close-based exit decisions.
         for t in today:
             bar = rows[t][date]
+            last_close[t] = bar.close
             if t in open_pos:
                 p = open_pos[t]
                 if bar.low <= p["stop"]:
