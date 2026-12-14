@@ -154,6 +154,25 @@ class EngineTests(unittest.TestCase):
         frame.loc[dates[0], "volume"] = 120.0
         result = add_signals(frame, pd.Series([True], index=dates), strategy="pullback")
         self.assertFalse(result.signal.iloc[0])
+    def test_pullback_entry_variants_relax_only_configured_gates(self):
+        dates = pd.to_datetime(["2025-01-02"])
+        frame = pd.DataFrame({
+            "close": [100.0], "ema20": [99.0], "ema50": [98.0],
+            "ema200": [97.0], "ema50_prev20": [96.0], "high20_prev": [101.0],
+            "high1_prev": [99.0], "rs20": [0.03], "rs60": [0.06],
+            "volume": [120.0], "volavg": [100.0], "rsi": [50.0],
+        }, index=dates)
+        market = pd.Series([True], index=dates)
+        strict = add_signals(frame, market, strategy="pullback", pullback_variant="strict")
+        no_volume = add_signals(frame, market, strategy="pullback", pullback_variant="no_volume")
+        wide_rsi = add_signals(frame, market, strategy="pullback", pullback_variant="wide_rsi")
+        wide_no_volume = add_signals(frame, market, strategy="pullback",
+                                     pullback_variant="wide_rsi_no_volume")
+        self.assertFalse(strict.signal.iloc[0])
+        self.assertTrue(no_volume.signal.iloc[0])
+        self.assertFalse(wide_rsi.signal.iloc[0])
+        self.assertTrue(wide_no_volume.signal.iloc[0])
+
     def test_donchian_signal_requires_55_day_breakout(self):
         dates = pd.to_datetime(["2025-01-02"])
         frame = pd.DataFrame({
