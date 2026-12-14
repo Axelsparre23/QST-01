@@ -1,5 +1,8 @@
 name: QST-01 daily research run
 on:
+  push:
+    branches:
+      - research/pullback-rs60-quality-grid
   schedule:
     - cron: "0 16 * * 1-5"
     - cron: "0 17 * * 1-5"

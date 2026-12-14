@@ -1136,6 +1136,118 @@ def main():
     pullback_donchian_experiments = pd.DataFrame(pullback_donchian_rows)
     pullback_donchian_experiments.to_csv(OUT / "sweden_pullback_donchian_swing_matrix.csv", index=False)
 
+    # Research-only short-swing quality grid. Rank pullback signals by same-day
+    # cross-sectional 60-session relative strength; select candidates on TRAIN
+    # only, then report validation/test and cost stress without auto-promotion.
+    rs60_matrix = pd.DataFrame({t: d["rs60"] for t, d in swe_data.items()})
+    rs60_rank = rs60_matrix.rank(axis=1, pct=True)
+    quality_rows = []
+    quality_configs = []
+    for rank_cutoff in (0.50, 0.70, 0.85):
+      for regime_name in ("NO_FILTER", "OMXSPI_SMA200"):
+        regime = pullback_regimes[regime_name]
+        signals = {}
+        for ticker, frame in swe_data.items():
+            scored_frame = add_signals(frame, regime, min_score=70, strategy="pullback")
+            scored_frame["signal"] = scored_frame["signal"] & (
+                rs60_rank[ticker].reindex(scored_frame.index) >= rank_cutoff
+            )
+            signals[ticker] = scored_frame
+        for stop_atr in (2.0, 3.0):
+         for target_r in (1.5, 2.0):
+          for exit_lookback in (10, 20):
+           for max_hold in (10, 15):
+            for cost_mult in (1.5, 2.0):
+                qt, qe, _, qo = simulate_research(signals, swe_currencies, fx,
+                    stop_atr=stop_atr, target_r=target_r, max_hold=max_hold,
+                    ema20_exit=False, donchian_exit=True,
+                    donchian_exit_lookback=exit_lookback, cost_multiplier=cost_mult)
+                if len(qe):
+                    qe = qe.iloc[COMMON_WARMUP_SESSIONS:]
+                config = {
+                    "rank_cutoff": rank_cutoff, "market_filter": regime_name,
+                    "stop_atr": stop_atr, "target_r": target_r,
+                    "exit_lookback": exit_lookback, "max_hold": max_hold,
+                    "cost_multiplier": cost_mult,
+                }
+                quality_configs.append(config)
+                for period in ("full", "train_60", "validation_20", "test_20"):
+                    base = periods[periods.period == period]
+                    if base.empty or qe.empty:
+                        continue
+                    start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                    ep = qe.loc[(qe.index.date >= pd.Timestamp(start_date).date()) &
+                                (qe.index.date <= pd.Timestamp(end_date).date())]
+                    tp = qt[qt.exit_date.between(start_date, end_date)] if len(qt) else qt
+                    losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                    profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                    quality_rows.append({
+                        **config, "period": period, "closed_trades": len(tp),
+                        "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                        "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                        "profit_factor": round(profits/losses, 2) if losses else None,
+                        "win_rate_pct": round(float((tp.pnl_sek>0).mean())*100, 2) if len(tp) else None,
+                        "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                        "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                        "positions_open_at_end": qo,
+                    })
+    quality_matrix = pd.DataFrame(quality_rows)
+    quality_matrix.to_csv(OUT / "sweden_pullback_rs60_quality_matrix.csv", index=False)
+    # Select at most three configurations using TRAIN metrics only. Validation
+    # and test are strictly reporting slices, never ranking inputs.
+    train_quality = quality_matrix[quality_matrix.period == "train_60"].copy()
+    train_quality = train_quality[
+        (train_quality.closed_trades >= 15) &
+        (train_quality.equity_return_pct > 0) &
+        (train_quality.profit_factor > 1.0)
+    ].sort_values(["equity_return_pct", "profit_factor"], ascending=False)
+    stress_rows = []
+    stress_configs = train_quality.drop_duplicates([
+        "rank_cutoff", "market_filter", "stop_atr", "target_r",
+        "exit_lookback", "max_hold"
+    ]).head(3)
+    for selected in stress_configs.itertuples(index=False):
+        regime = pullback_regimes[selected.market_filter]
+        signals = {}
+        for ticker, frame in swe_data.items():
+            scored_frame = add_signals(frame, regime, min_score=70, strategy="pullback")
+            scored_frame["signal"] = scored_frame["signal"] & (
+                rs60_rank[ticker].reindex(scored_frame.index) >= selected.rank_cutoff
+            )
+            signals[ticker] = scored_frame
+        for cost_mult in (1.5, 2.0, 2.5):
+            qt, qe, _, qo = simulate_research(signals, swe_currencies, fx,
+                stop_atr=selected.stop_atr, target_r=selected.target_r,
+                max_hold=selected.max_hold, ema20_exit=False, donchian_exit=True,
+                donchian_exit_lookback=selected.exit_lookback,
+                cost_multiplier=cost_mult)
+            if len(qe):
+                qe = qe.iloc[COMMON_WARMUP_SESSIONS:]
+            for period in ("full", "train_60", "validation_20", "test_20"):
+                base = periods[periods.period == period]
+                if base.empty or qe.empty:
+                    continue
+                start_date, end_date = base.iloc[0].start, base.iloc[0].end
+                ep = qe.loc[(qe.index.date >= pd.Timestamp(start_date).date()) &
+                            (qe.index.date <= pd.Timestamp(end_date).date())]
+                tp = qt[qt.exit_date.between(start_date, end_date)] if len(qt) else qt
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                stress_rows.append({
+                    "rank_cutoff": selected.rank_cutoff,
+                    "market_filter": selected.market_filter,
+                    "stop_atr": selected.stop_atr, "target_r": selected.target_r,
+                    "exit_lookback": selected.exit_lookback,
+                    "max_hold": selected.max_hold, "cost_multiplier": cost_mult,
+                    "period": period, "closed_trades": len(tp),
+                    "equity_return_pct": round((ep.iloc[-1]/ep.iloc[0]-1)*100, 2) if len(ep)>1 else None,
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(profits/losses, 2) if losses else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "positions_open_at_end": qo,
+                })
+    pd.DataFrame(stress_rows).to_csv(OUT / "sweden_pullback_rs60_quality_cost_stress.csv", index=False)
+
     # Cost stress for short-horizon pullback swing variants that were positive
     # in all chronological slices at 1.5x costs. Research only; not promoted.
     short_swing_specs = [
@@ -1486,6 +1598,10 @@ def main():
         "```", rank70_cost_stress.to_string(index=False), "```",
         "", "### Swedish top-5% breadth candidate — cost stress across all periods",
         "```", pd.DataFrame(robust_cost_rows).to_string(index=False), "```",
+        "", "### Swedish pullback RS60 quality filter grid — train-selected, validation/test reported separately",
+        "```", quality_matrix.to_string(index=False), "```",
+        "", "### RS60 quality candidates — training-only selection, cost stress",
+        "```", pd.DataFrame(stress_rows).to_string(index=False), "```",
         "", "### Swedish short-horizon swing grid — 1.5x costs, all periods",
         "```", swing_experiments.to_string(index=False), "```",
         "", "### Swedish pullback EMA20 / fixed-target exit grid — 1.5x costs, all periods",
