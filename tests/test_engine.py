@@ -24,6 +24,12 @@ class EngineTests(unittest.TestCase):
         self.assertAlmostEqual(engine.side_cost(1000, "EUR", 11.5), 15.0)
         self.assertAlmostEqual(engine.side_cost(1000, "DKK", 1.5), 6.0)
 
+    def test_cost_multiplier_scales_transaction_costs(self):
+        base = engine.side_cost(1000, "SEK", 1.0)
+        self.assertAlmostEqual(engine.side_cost(1000, "SEK", 1.0, 1.5), base * 1.5)
+        self.assertAlmostEqual(engine.side_cost(1000, "SEK", 1.0, 2.0), base * 2.0)
+        with self.assertRaises(ValueError):
+            engine.side_cost(1000, "SEK", 1.0, 0)
     def test_position_size_respects_risk_and_cash(self):
         shares = engine.position_size(10000, 10000, 0, 100, 1, 1, "SEK", stop_atr=2.0)
         self.assertGreater(shares, 0)
