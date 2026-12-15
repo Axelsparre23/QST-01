@@ -29,11 +29,14 @@ def normalize_history(frame: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame(columns=required)
     out = out.loc[:, required].copy()
     out.index = pd.to_datetime(out.index, errors="coerce")
-    out = out.loc[~out.index.isna()].sort_index()
-    out = out[~out.index.duplicated(keep="last")]
+    out = out.loc[~out.index.isna()]
     for col in required:
         out[col] = pd.to_numeric(out[col], errors="coerce")
+    # Remove invalid rows before deduplication: otherwise a later duplicate
+    # with missing OHLC can overwrite an earlier valid observation.
     out = out.dropna(subset=["Open", "High", "Low", "Close"])
+    out = out.sort_index()
+    out = out[~out.index.duplicated(keep="last")]
     return out
 
 
