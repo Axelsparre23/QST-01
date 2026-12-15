@@ -120,7 +120,7 @@ def main() -> None:
         "historical observations. It assumes sequential trade realization and "
         "uses each observed trade's risk fraction. It does not preserve overlapping "
         "positions, serial correlation or regime clustering.\\n\\n"
-        + summary.to_markdown(index=False, floatfmt=".2f") + "\\n",
+        + "```\\n" + summary.to_string(index=False, float_format=lambda x: f"{x:.2f}") + "\\n```\\n",
         encoding="utf-8",
     )
     print(summary.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
