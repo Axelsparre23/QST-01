@@ -485,7 +485,7 @@ def main():
                 start_date = pd.Timestamp(base_period.iloc[0].start)
                 end_date = pd.Timestamp(base_period.iloc[0].end)
                 ep = ee.loc[(ee.index >= start_date) & (ee.index <= end_date)]
-                tp = et[et.exit_date.between(start_date.date(), end_date.date())] if len(et) else et
+                tp = et[pd.to_datetime(et["exit_date"], errors="coerce").dt.date.between(start_date.date(), end_date.date())] if len(et) else et
                 profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
                 losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
                 bp = benchmark_sek.reindex(benchmark_sek.index.union(ep.index)).ffill().loc[ep.index].dropna() if len(ep) else pd.Series(dtype=float)
