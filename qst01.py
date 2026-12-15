@@ -435,6 +435,85 @@ def main():
     bench_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
     periods = engine.period_table(equity, trades, bench_sek)
 
+    # European-wide short-swing validation. Research only: this uses a
+    # broadened, currently-listed universe; it is NOT survivorship-bias free.
+    # FX series must cover every research currency, not only live-universe FX.
+    for currency in sorted(set(research_currencies.values()) - {"SEK"}):
+        if currency not in fx:
+            rates = download_history(f"{currency}SEK=X")
+            if rates is None:
+                raise RuntimeError(f"No {currency}/SEK rate for European research; aborting.")
+            fx[currency] = rates.Close
+
+    european_market_ok = benchmark.Close > benchmark.Close.rolling(200).mean()
+    rs60_matrix = pd.DataFrame({t: d["rs60"] for t, d in research_data.items()})
+    rs60_rank = rs60_matrix.rank(axis=1, pct=True)
+    european_specs = [
+        {"name": "EU_strict_pullback_3ATR_2R_low20_15d",
+         "variant": "strict", "rank_cutoff": None, "stop": 3.0, "target": 2.0},
+        {"name": "EU_wide_no_volume_RS70_2ATR_2R_low20_15d",
+         "variant": "wide_rsi_no_volume", "rank_cutoff": 0.70, "stop": 2.0, "target": 2.0},
+    ]
+    european_rows = []
+    european_trade_counts = {}
+    benchmark_sek = benchmark.Close * fx["EUR"].reindex(benchmark.index, method="ffill")
+    for spec in european_specs:
+        signals = {}
+        for ticker, frame in research_data.items():
+            scored_frame = add_signals(
+                frame, european_market_ok, min_score=70, strategy="pullback",
+                pullback_variant=spec["variant"])
+            if spec["rank_cutoff"] is not None:
+                rank = rs60_rank[ticker].reindex(scored_frame.index, method="ffill")
+                scored_frame["signal"] &= rank >= spec["rank_cutoff"]
+                scored_frame["setup"] &= rank >= spec["rank_cutoff"]
+            signals[ticker] = scored_frame
+
+        for cost_mult in (1.5, 2.0, 2.5):
+            et, ee, _, eo = simulate_research(
+                signals, research_currencies, fx,
+                stop_atr=spec["stop"], target_r=spec["target"], max_hold=15,
+                ema20_exit=False, donchian_exit=True,
+                donchian_exit_lookback=20, cost_multiplier=cost_mult)
+            if len(ee):
+                ee = ee.iloc[COMMON_WARMUP_SESSIONS:]
+            european_trade_counts[(spec["name"], cost_mult)] = len(et)
+            for period_name in ("full", "train_60", "validation_20", "test_20"):
+                base_period = periods[periods.period == period_name]
+                if base_period.empty or ee.empty:
+                    continue
+                start_date = pd.Timestamp(base_period.iloc[0].start)
+                end_date = pd.Timestamp(base_period.iloc[0].end)
+                ep = ee.loc[(ee.index >= start_date) & (ee.index <= end_date)]
+                tp = et[et.exit_date.between(start_date.date(), end_date.date())] if len(et) else et
+                profits = float(tp.loc[tp.pnl_sek > 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                losses = -float(tp.loc[tp.pnl_sek < 0, "pnl_sek"].sum()) if len(tp) else 0.0
+                bp = benchmark_sek.reindex(benchmark_sek.index.union(ep.index)).ffill().loc[ep.index].dropna() if len(ep) else pd.Series(dtype=float)
+                benchmark_return = (bp.iloc[-1] / bp.iloc[0] - 1) * 100 if len(bp) > 1 else None
+                strategy_return = (ep.iloc[-1] / ep.iloc[0] - 1) * 100 if len(ep) > 1 else None
+                european_rows.append({
+                    "candidate": spec["name"], "cost_multiplier": cost_mult,
+                    "period": period_name, "universe_symbols": len(research_data),
+                    "closed_trades": len(tp),
+                    "equity_return_pct": round(strategy_return, 2) if strategy_return is not None else None,
+                    "benchmark_return_pct": round(benchmark_return, 2) if benchmark_return is not None else None,
+                    "excess_return_pct": round(strategy_return - benchmark_return, 2) if strategy_return is not None and benchmark_return is not None else None,
+                    "net_pnl_sek": round(float(tp.pnl_sek.sum()), 2) if len(tp) else 0.0,
+                    "profit_factor": round(profits / losses, 2) if losses else None,
+                    "win_rate_pct": round(float((tp.pnl_sek > 0).mean()) * 100, 2) if len(tp) else None,
+                    "expectancy_sek": round(float(tp.pnl_sek.mean()), 2) if len(tp) else None,
+                    "expectancy_r": round(float(tp.r_multiple.mean()), 3) if len(tp) and "r_multiple" in tp else None,
+                    "max_drawdown_pct": engine.curve_stats(ep).get("max_drawdown_pct"),
+                    "average_holding_sessions": round(float(tp.sessions_held.mean()), 2) if len(tp) and "sessions_held" in tp else None,
+                    "positions_open_at_end": eo,
+                })
+    pd.DataFrame(european_rows).to_csv(OUT / "european_short_swing_cost_stress.csv", index=False)
+    pd.DataFrame([
+        {"candidate": name, "cost_multiplier": cost, "total_closed_trades": count}
+        for (name, cost), count in european_trade_counts.items()
+    ]).to_csv(OUT / "european_short_swing_trade_counts.csv", index=False)
+
+
     # Fixed, predeclared entry/exit experiment matrix. Nothing is auto-selected.
     experiment_rows = []
     for entry_style in ("breakout", "pullback"):
