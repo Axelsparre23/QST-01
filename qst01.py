@@ -34,6 +34,33 @@ def drop_unfinished(frame, now=None):
         frame = frame[frame.index.date < now.date()]
     return frame
 
+
+def validate_ohlcv(frame, symbol="unknown"):
+    """Fail closed on malformed daily OHLCV bars before indicators/backtests use them."""
+    required = ["Open", "High", "Low", "Close", "Volume"]
+    missing = [column for column in required if column not in frame.columns]
+    if missing:
+        raise ValueError(f"{symbol}: missing OHLCV columns: {missing}")
+    if frame.empty:
+        raise ValueError(f"{symbol}: empty OHLCV history")
+    if frame.index.has_duplicates:
+        raise ValueError(f"{symbol}: duplicate trading dates")
+    if not frame.index.is_monotonic_increasing:
+        raise ValueError(f"{symbol}: dates are not strictly chronological")
+
+    prices = frame[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce")
+    values = prices.to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError(f"{symbol}: OHLC contains missing, non-finite or non-positive prices")
+    high_floor = prices[["Open", "Close", "Low"]].max(axis=1)
+    low_ceiling = prices[["Open", "Close", "High"]].min(axis=1)
+    if (prices["High"] < high_floor).any() or (prices["Low"] > low_ceiling).any():
+        raise ValueError(f"{symbol}: impossible OHLC relationship")
+    volume = pd.to_numeric(frame["Volume"], errors="coerce")
+    if (volume.dropna() < 0).any():
+        raise ValueError(f"{symbol}: negative volume")
+    return frame
+
 def download_history(symbol):
     for attempt in range(3):
         try:
@@ -46,7 +73,8 @@ def download_history(symbol):
             frame = drop_unfinished(frame).dropna(subset=["Open", "High", "Low", "Close"])
             if len(frame) < 220:
                 raise RuntimeError("fewer than 220 daily observations")
-            return frame.loc[:, ["Open", "High", "Low", "Close", "Volume"]]
+            frame = frame.loc[:, ["Open", "High", "Low", "Close", "Volume"]]
+            return validate_ohlcv(frame, symbol)
         except Exception as exc:
             print(f"Download attempt {attempt + 1}/3 failed for {symbol}: {exc}")
             time.sleep(2 * (attempt + 1))

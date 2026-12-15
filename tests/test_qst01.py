@@ -2,7 +2,38 @@ import unittest
 
 import pandas as pd
 
-from qst01 import build_signal_table, build_swing_plan
+from qst01 import build_signal_table, build_swing_plan, validate_ohlcv
+
+
+class OHLCVValidationTests(unittest.TestCase):
+    def make_frame(self):
+        return pd.DataFrame({
+            "Open": [10.0, 10.5], "High": [11.0, 11.5],
+            "Low": [9.5, 10.0], "Close": [10.5, 11.0],
+            "Volume": [1000, 1200],
+        }, index=pd.to_datetime(["2025-01-02", "2025-01-03"]))
+
+    def test_valid_ohlcv_passes(self):
+        frame = self.make_frame()
+        self.assertIs(validate_ohlcv(frame, "TEST"), frame)
+
+    def test_impossible_ohlc_is_rejected(self):
+        frame = self.make_frame()
+        frame.loc[frame.index[0], "High"] = 9.0
+        with self.assertRaisesRegex(ValueError, "impossible OHLC"):
+            validate_ohlcv(frame, "TEST")
+
+    def test_duplicate_dates_are_rejected(self):
+        frame = self.make_frame()
+        frame.index = pd.to_datetime(["2025-01-02", "2025-01-02"])
+        with self.assertRaisesRegex(ValueError, "duplicate trading dates"):
+            validate_ohlcv(frame, "TEST")
+
+    def test_non_positive_prices_are_rejected(self):
+        frame = self.make_frame()
+        frame.loc[frame.index[0], "Low"] = 0.0
+        with self.assertRaisesRegex(ValueError, "non-positive"):
+            validate_ohlcv(frame, "TEST")
 
 
 class SignalTableTests(unittest.TestCase):
