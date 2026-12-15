@@ -1,4 +1,5 @@
 name: QST-01 daily research run
+# Trigger full European validation after exit-date parsing fix
 on:
   push:
     branches:
