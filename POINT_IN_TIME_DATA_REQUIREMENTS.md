@@ -61,3 +61,39 @@ No candidate may be called robustly profitable or promoted based only on the cur
 ## Current decision
 
 Do not change the active scanner, risk limits, or execution behavior. Do not add a paid provider or make API calls until the provider, exchange coverage, licensing, and budget have been confirmed. This document records the data acceptance gate; it does not claim that a survivorship-bias-free dataset has been obtained.
+
+
+## Pricing and provider comparison (checked 15 December 2026)
+
+### EODHD
+- Personal EOD Historical All-World: USD 19.99/month or USD 199/year (listed annual equivalent USD 16.58/month).
+- Includes 30+ years of EOD history, global stocks/indices/FX, splits and dividends, and delisted tickers.
+- Free tier: 20 API calls/day and one year of EOD history; useful for limited endpoint/schema checks, not a complete historical backtest.
+- EODHD help states personal-plan prices include VAT and no additional exchange/non-display fees.
+- EODHD advertises a 50% student discount for 12 months for educational use, subject to proof of current enrolment and its stated billing procedure.
+- Its separate Indices Historical Constituents Marketplace product is advertised at USD 29.99/month (promotional price at time checked), with 100+ S&P/Dow Jones indices and dated constituent changes since 2012. This does not establish historical constituent coverage for European benchmarks.
+- EODHD's ordinary Fundamentals plan has historical membership only for the S&P 500; other indices require the separate Marketplace dataset. The CBOE Europe indices/constituents row on the pricing table is not evidence of point-in-time European constituent history.
+
+References:
+- https://eodhd.com/pricing/
+- https://eodhd.com/help/plans
+- https://eodhd.com/financial-apis/exchanges-api-list-of-tickers-and-trading-hours
+- https://eodhd.com/financial-apis/delisted-stock-companies-data-2
+- https://eodhd.com/financial-apis/stock-etfs-fundamental-data-feeds
+- https://eodhd.com/lp/spglobal
+
+### Norgate Data
+- Norgate's current stock package comparison lists US, Australian and Canadian stock packages, plus futures and forex; it does not establish a European-equity package for the target exchanges.
+- Its US Platinum package is USD 630/year and Diamond USD 787.50/year; these prices are not relevant alternatives for QST-01's European equity universe.
+- Norgate documents daily historical index membership and delisted securities in eligible packages, but its FAQ's detailed coverage/completeness claims are market-specific and should not be extrapolated to Europe.
+- Do not purchase Norgate for this project unless the vendor confirms in writing that the required European equities and historical universe data are actually included.
+
+References:
+- https://norgatedata.com/stockmarketpackages.php
+- https://norgatedata.com/prices.php
+- https://norgatedata.com/data-package-faq.php
+
+### Current conclusion
+EODHD is the only one of these two providers worth a low-cost technical evaluation for European daily prices and delisted-symbol coverage. Its USD 19.99/month EOD plan is not yet a complete point-in-time European-universe solution. Before purchase, verify actual coverage for the 11 target countries, obtain representative delisted histories, and ask EODHD whether dated listing/delisting metadata is complete enough to reconstruct an exchange-wide universe. If an index-membership strategy is required, ask for a specific European constituent-history product and pricing; do not assume the S&P/Dow Marketplace add-on solves it.
+
+A free EODHD account can be used for limited API/schema checks first. A student discount may reduce the personal educational subscription price, but eligibility and billing conditions must be confirmed directly with EODHD. No subscription has been purchased and no API key has been added to the repository.
