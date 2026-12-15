@@ -1,0 +1,38 @@
+name: Free data coverage audit
+on:
+  workflow_dispatch:
+    inputs:
+      period:
+        description: Yahoo Finance history period
+        required: true
+        default: max
+        type: choice
+        options:
+          - max
+          - 10y
+          - 5y
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run no-key coverage audit
+        run: python free_data_audit.py --period "${{ inputs.period }}"
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-data-coverage-audit
+          path: output/free_data_coverage_audit.csv
+          if-no-files-found: error
+          retention-days: 30
