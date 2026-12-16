@@ -218,7 +218,7 @@ def main():
         "",
         "## Starting capital scenarios",
         "",
-        metrics.to_markdown(index=False),
+        "```csv",\n        metrics.to_csv(index=False).rstrip(),\n        "```",
         "",
         "## Interpretation",
         "",
