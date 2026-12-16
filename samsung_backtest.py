@@ -161,6 +161,13 @@ def main():
                 "ending_value_usd": round(ending_usd, 2),
                 "net_profit_usd": round(ending_usd - start_usd, 2),
                 "return_pct": round((ending_usd / start_usd - 1) * 100, 2),
+                "buy_hold_return_pct": round(
+                    (float(benchmark_usd.iloc[-1]) / float(benchmark_usd.iloc[0]) - 1) * 100, 2
+                ) if len(benchmark_usd) > 1 else None,
+                "excess_vs_buy_hold_pct": round(
+                    (ending_usd / start_usd - 1) * 100 -
+                    (float(benchmark_usd.iloc[-1]) / float(benchmark_usd.iloc[0]) - 1) * 100, 2
+                ) if len(benchmark_usd) > 1 else None,
                 "trades": int(len(trades)),
                 "win_rate_pct": round(win_rate, 2) if win_rate is not None else None,
                 "profit_factor": round(pf, 3) if pf is not None and math.isfinite(pf) else None,
