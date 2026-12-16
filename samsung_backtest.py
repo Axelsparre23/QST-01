@@ -1,4 +1,4 @@
-"""Single-stock QST-01 backtest for Samsung Electronics (005930.KS).
+"""Single-stock QST-01 backtest for Samsung Electronics (005930.KS).\n\nThis dedicated workflow is independent of the Swedish multi-stock scanner.
 
 Uses the active short-swing entry/exit rules, one ticker only, whole shares,
 SEK accounting, KRW transaction costs and USD-denominated starting-capital
